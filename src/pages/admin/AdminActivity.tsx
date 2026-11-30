@@ -61,10 +61,10 @@ export function AdminActivity() {
                   <tr key={`${e.at}-${i}`}>
                     <td>{formatWhen(e.at)}</td>
                     <td>
-                      {e.actor} <span className="dim small">{e.actor_type}</span>
+                      {e.actor ?? "—"} <span className="dim small">{e.actor_type}</span>
                     </td>
                     <td>{what(e)}</td>
-                    <td>{e.target_type === "board" ? boardName(e.target) : e.target}</td>
+                    <td>{e.target_type === "board" ? boardName(e.target) : e.target ?? "—"}</td>
                     <td>{e.reason ?? "—"}</td>
                   </tr>
                 ))}
