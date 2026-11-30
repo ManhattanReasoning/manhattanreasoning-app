@@ -6,7 +6,7 @@ import { boardName, formatWhen } from "../../format";
 import { usePaged } from "../../usePaged";
 import { useResource } from "../../useResource";
 import { AdminBuildRow, AdminBuildsHead } from "./AdminBuilds";
-import { MonthBuilds, QuotaCell } from "./AdminUsers";
+import { MonthBuilds, QuotaCell, UserActions } from "./AdminUsers";
 import { money } from "../../adminOverview";
 
 /** One user's numbers and profile. Exported for the tests. */
@@ -69,6 +69,17 @@ export function AdminUser() {
       <h1 className="page-title">
         {username} {user.data ? <StateBadge state={user.data.status} /> : null}
       </h1>
+      {user.data ? (
+        <p className="admin-actions admin-actions-left">
+          <UserActions
+            u={user.data}
+            onDone={() => {
+              void user.reload();
+              void builds.reload();
+            }}
+          />
+        </p>
+      ) : null}
       {user.loading ? (
         <Loading what="this user" />
       ) : user.error ? (
@@ -94,7 +105,7 @@ export function AdminUser() {
           <div className="table-wrap">
             <table className="table">
               <AdminBuildsHead />
-              <tbody>{builds.items.map((b) => <AdminBuildRow key={b.job_id} b={b} />)}</tbody>
+              <tbody>{builds.items.map((b) => <AdminBuildRow key={b.job_id} b={b} onChanged={() => void builds.reload()} />)}</tbody>
             </table>
           </div>
           <MoreButton hasMore={builds.hasMore} busy={builds.loadingMore} onMore={() => void builds.more()} />

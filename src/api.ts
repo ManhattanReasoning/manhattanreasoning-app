@@ -447,7 +447,35 @@ export interface AdminActivity {
   from_state: string | null;
   to_state: string | null;
   reason: string | null;
+  /** Where an admin action came from: "dashboard" or "cli"; null for board changes and older rows. */
+  via?: string | null;
 }
+
+/** What an admin action did (`POST /admin/...`). */
+export interface ActionResult {
+  action: string;
+  target_type: string;
+  target: string;
+  reason: string | null;
+  at: string;
+  reset_job_id?: string | null;
+  session_owner?: string | null;
+  sessions_ended?: number[];
+  builds_cancelled?: string[];
+  builds_not_cancelled?: string[];
+}
+
+/**
+ * Run an admin action. Sent like the admin reads, with the session cookie; the browser adds the
+ * dashboard's Origin, which the API requires on a cookie-signed POST (403 `origin_not_allowed`
+ * otherwise).
+ */
+export const postAdminAction = (path: string, body: Record<string, string>) =>
+  request<ActionResult>(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
 
 function query(params: Record<string, string | number | undefined | null>): string {
   const q = new URLSearchParams();

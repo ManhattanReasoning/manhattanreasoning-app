@@ -3,7 +3,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { getAdminUsers, type AdminUser } from "../../api";
 import { firstDir, overQuota, sortUsers, type SortDir, type UserSortKey } from "../../adminUsers";
 import { Empty, Loading, LoadError, MoreButton, StateBadge } from "../../components/Bits";
+import { reactivateAction, suspendAction } from "../../adminActions";
 import { money, splitText } from "../../adminOverview";
+import { ActionButton } from "../../components/AdminAction";
 import { boardName, formatWhen } from "../../format";
 import { usePaged } from "../../usePaged";
 
@@ -52,17 +54,33 @@ export function MonthBuilds({ u }: { u: AdminUser }) {
   );
 }
 
+/** Suspend an active user, reactivate a suspended one; nothing for pending or rejected. */
+export function UserActions({ u, onDone }: { u: Pick<AdminUser, "username" | "status">; onDone: () => void }) {
+  const suspend = suspendAction(u);
+  const reactivate = reactivateAction(u);
+  if (!suspend && !reactivate) return <span className="dim">—</span>;
+  return (
+    <span className="admin-actions">
+      <ActionButton spec={suspend} onDone={onDone} />
+      <ActionButton spec={reactivate} onDone={onDone} />
+    </span>
+  );
+}
+
 /** The users table, in the order given. Exported for the tests. */
 export function UsersTable({
   users,
   sort,
   dir,
   onSort,
+  onChanged,
 }: {
   users: AdminUser[];
   sort: UserSortKey | null;
   dir: SortDir;
   onSort: (key: UserSortKey) => void;
+  /** Given: an Actions column (Suspend / Reactivate), and this reloads the list after one. */
+  onChanged?: () => void;
 }) {
   return (
     <div className="table-wrap">
@@ -85,6 +103,7 @@ export function UsersTable({
                 </th>
               );
             })}
+            {onChanged ? <th scope="col" className="num">Actions</th> : null}
           </tr>
         </thead>
         <tbody>
@@ -101,6 +120,9 @@ export function UsersTable({
               <td>{formatWhen(u.last_build_at)}</td>
               <td>{u.boards_held.length > 0 ? u.boards_held.map(boardName).join(", ") : "—"}</td>
               <td className="num">{u.max_concurrent_boards}</td>
+              {onChanged ? (
+                <td className="num"><UserActions u={u} onDone={onChanged} /></td>
+              ) : null}
             </tr>
           ))}
         </tbody>
@@ -165,7 +187,7 @@ export function AdminUsers() {
         <Empty><p>{q ? `No user matches “${q}”.` : "Nobody here yet."}</p></Empty>
       ) : (
         <>
-          <UsersTable users={shown} sort={sort} dir={dir} onSort={onSort} />
+          <UsersTable users={shown} sort={sort} dir={dir} onSort={onSort} onChanged={() => void list.reload()} />
           <MoreButton hasMore={list.hasMore} busy={list.loadingMore} onMore={() => void list.more()} />
         </>
       )}

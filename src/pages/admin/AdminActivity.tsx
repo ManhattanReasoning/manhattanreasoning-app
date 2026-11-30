@@ -1,7 +1,8 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { getAdminActivity, type AdminActivity as Entry } from "../../api";
 import { Empty, Loading, LoadError, MoreButton } from "../../components/Bits";
-import { boardName, formatWhen } from "../../format";
+import { boardName, formatWhen, shortId } from "../../format";
 import { usePaged } from "../../usePaged";
 
 const TABS: [string, string][] = [
@@ -16,9 +17,23 @@ const ACTION_LABEL: Record<string, string> = {
   "user:approved": "Application approved",
   "user:rejected": "Application rejected",
   "user:quota_updated": "Quota updated",
+  "board:session_ended": "Session ended",
+  "board:reset": "Board reset",
+  "build:cancelled": "Build cancelled",
+  "user:suspended": "User suspended",
+  "user:reactivated": "User reactivated",
 };
 
-function what(e: Entry): string {
+/** The target as a link where there is a page for it. */
+export function Target({ e }: { e: Entry }) {
+  if (e.target == null) return <>—</>;
+  if (e.target_type === "board") return <>{boardName(e.target)}</>;
+  if (e.target_type === "build") return <Link to={`/builds/${encodeURIComponent(e.target)}`}>#{shortId(e.target)}</Link>;
+  if (e.target_type === "user") return <Link to={`/admin/users/${encodeURIComponent(e.target)}`}>{e.target}</Link>;
+  return <>{e.target}</>;
+}
+
+export function describeActivity(e: Entry): string {
   const base = ACTION_LABEL[e.action] ?? e.action.replace(/[:_]/g, " ");
   return e.action === "board_state" && (e.from_state || e.to_state) ? `${base}: ${e.from_state ?? "—"} → ${e.to_state ?? "—"}` : base;
 }
@@ -62,9 +77,10 @@ export function AdminActivity() {
                     <td>{formatWhen(e.at)}</td>
                     <td>
                       {e.actor ?? "—"} <span className="dim small">{e.actor_type}</span>
+                      {e.via ? <span className="dim small"> · via {e.via}</span> : null}
                     </td>
-                    <td>{what(e)}</td>
-                    <td>{e.target_type === "board" ? boardName(e.target) : e.target ?? "—"}</td>
+                    <td>{describeActivity(e)}</td>
+                    <td><Target e={e} /></td>
                     <td>{e.reason ?? "—"}</td>
                   </tr>
                 ))}
