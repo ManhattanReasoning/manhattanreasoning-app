@@ -1,7 +1,16 @@
 import { getAdminUsers, type AdminUser } from "./api";
 
 /** The Users table's sortable columns. */
-export type UserSortKey = "username" | "status" | "quota" | "builds" | "last_build" | "holding" | "max_boards";
+export type UserSortKey =
+  | "username"
+  | "status"
+  | "quota"
+  | "cost"
+  | "builds_month"
+  | "builds"
+  | "last_build"
+  | "holding"
+  | "max_boards";
 export type SortDir = "asc" | "desc";
 
 /** At or past this month's build-minute quota. A limit of 0 or less means no quota to be over. */
@@ -16,6 +25,10 @@ function value(u: AdminUser, key: UserSortKey): string | number | null {
       return u.status;
     case "quota":
       return u.quota_used_minutes;
+    case "cost":
+      return u.cost_this_month_usd ?? null;
+    case "builds_month":
+      return u.builds_this_month ?? null;
     case "builds":
       return u.builds;
     case "last_build":
