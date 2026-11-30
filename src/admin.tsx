@@ -5,7 +5,7 @@ import { Loading } from "./components/Bits";
 import { useResource } from "./useResource";
 
 /** undefined while the check is running, then true or false. */
-const AdminContext = createContext<boolean | undefined>(undefined);
+export const AdminContext = createContext<boolean | undefined>(undefined);
 
 /** Asks the API once whether this sign-in is an admin; the admin pages and nav link hang off it. */
 export function AdminProvider({ children }: { children: ReactNode }) {
@@ -15,15 +15,18 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
 export const useIsAdmin = () => useContext(AdminContext);
 
-/** Shows its children only to admins; everyone else gets the same "no page here" as any unknown address. */
+/**
+ * Shows its children only to admins; everyone else is told the page is admin-only. This only
+ * decides what to draw: the API refuses every /admin call from a non-admin regardless.
+ */
 export function AdminOnly({ children }: { children: ReactNode }) {
   const isAdmin = useIsAdmin();
   if (isAdmin === undefined) return <Loading what="the admin pages" />;
   if (!isAdmin) {
     return (
-      <div className="state state-empty">
-        <p>There is no page here.</p>
-        <Link to="/">Go to the overview</Link>
+      <div className="state state-empty" role="alert">
+        <p><strong>Not authorized.</strong> This page is for Manhattan Reasoning admins, and this account is not one.</p>
+        <Link to="/">Go to your dashboard</Link>
       </div>
     );
   }

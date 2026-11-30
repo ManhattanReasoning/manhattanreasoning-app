@@ -12,6 +12,7 @@ import { AdminActivity } from "./pages/admin/AdminActivity";
 import { AdminBoards } from "./pages/admin/AdminBoards";
 import { AdminBuilds } from "./pages/admin/AdminBuilds";
 import { AdminOverview } from "./pages/admin/AdminOverview";
+import { AdminUser } from "./pages/admin/AdminUser";
 import { AdminUsers } from "./pages/admin/AdminUsers";
 import { Projects } from "./pages/Projects";
 import type { Profile } from "./api";
@@ -28,15 +29,24 @@ function AdminTag() {
   return useAdminMode() ? <span className="admin-tag">Admin</span> : null;
 }
 
+function NoPage() {
+  return (
+    <div className="state state-empty">
+      <p>There is no page here.</p>
+      <Link to="/">Go to the overview</Link>
+    </div>
+  );
+}
+
+/** The account menu's "switch view" item: admins only, pointing at the other side of the app. */
+export function switchViewItem(isAdmin: boolean | undefined, inAdminView: boolean) {
+  if (isAdmin !== true) return undefined;
+  return inAdminView ? { to: "/", label: "Switch to user view" } : { to: "/admin", label: "Switch to admin view" };
+}
+
 /** The account menu; admins get a "switch view" item in it. */
 function TopbarAccount({ profile, onSignOut }: { profile: Profile; onSignOut: () => void }) {
-  const isAdmin = useIsAdmin();
-  const admin = useAdminMode();
-  const switchView = isAdmin
-    ? admin
-      ? { to: "/", label: "Switch to user view" }
-      : { to: "/admin", label: "Switch to admin view" }
-    : undefined;
+  const switchView = switchViewItem(useIsAdmin(), useAdminMode());
   return <Account profile={profile} onSignOut={onSignOut} switchView={switchView} />;
 }
 
@@ -115,16 +125,10 @@ export function App({ loginError }: { loginError: string | null }) {
               <Route path="/admin/boards" element={<AdminOnly><AdminBoards /></AdminOnly>} />
               <Route path="/admin/builds" element={<AdminOnly><AdminBuilds /></AdminOnly>} />
               <Route path="/admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
+              <Route path="/admin/users/:username" element={<AdminOnly><AdminUser /></AdminOnly>} />
               <Route path="/admin/activity" element={<AdminOnly><AdminActivity /></AdminOnly>} />
-              <Route
-                path="*"
-                element={
-                  <div className="state state-empty">
-                    <p>There is no page here.</p>
-                    <Link to="/">Go to the overview</Link>
-                  </div>
-                }
-              />
+              <Route path="/admin/*" element={<AdminOnly><NoPage /></AdminOnly>} />
+              <Route path="*" element={<NoPage />} />
             </Routes>
           </main>
           <footer className="foot">

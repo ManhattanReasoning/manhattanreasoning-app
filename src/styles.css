@@ -527,3 +527,8 @@ select {
 @media (max-width: 1100px) { .tiles-6 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-width: 760px) { .tiles-6 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .admin-tag { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--accent-ink); background: rgba(37, 99, 235, 0.09); border-radius: 6px; padding: 3px 8px; }
+.sort-btn { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+.sort-btn:hover { color: var(--ink); }
+.sort-mark { font-size: 9px; min-width: 9px; color: var(--ink-3); }
+.quota-over { color: var(--bad); font-weight: 600; }
+.badge-tight { margin-left: 6px; padding-top: 1px; padding-bottom: 1px; font-size: 11px; }

@@ -370,6 +370,7 @@ export interface AdminUser {
   max_session_minutes: number;
   quota_used_minutes: number;
   quota_limit_minutes: number;
+  /** All the user's builds ever (the API does not limit it to this month), like `last_build_at`. */
   builds: number;
   last_build_at: string | null;
   boards_held: number[];
@@ -382,11 +383,12 @@ export interface AdminUserPage extends AdminPage<AdminUser> {
 export interface AdminActivity {
   at: string;
   source: string;
-  actor: string;
+  /** null when the API does not know who acted. */
+  actor: string | null;
   actor_type: string;
   action: string;
   target_type: string;
-  target: string;
+  target: string | null;
   from_state: string | null;
   to_state: string | null;
   reason: string | null;
@@ -405,7 +407,7 @@ export const getAdminBoardEvents = (fpgaId: number, cursor?: string | null) =>
   request<AdminPage<AdminBoardEvent>>(`/admin/boards/${fpgaId}/events${query({ limit: 20, cursor })}`);
 export const getAdminBuilds = (f: { status?: string; user?: string; fpga_id?: string; cursor?: string | null }) =>
   request<AdminPage<AdminBuild>>(`/admin/builds${query({ limit: 50, ...f })}`);
-export const getAdminUsers = (f: { status?: string; cursor?: string | null }) =>
+export const getAdminUsers = (f: { status?: string; cursor?: string | null; limit?: number }) =>
   request<AdminUserPage>(`/admin/users${query({ limit: 50, ...f })}`);
 export const getAdminActivity = (f: { actor_type?: string; cursor?: string | null }) =>
   request<AdminPage<AdminActivity>>(`/admin/activity${query({ limit: 50, ...f })}`);

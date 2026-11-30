@@ -17,7 +17,26 @@ const STATUSES: [string, string][] = [
 /** The API's `display_status` splits "running" into building / waiting_for_board / flashing. */
 const DISPLAY: Record<string, string> = { ...PHASE_LABEL, waiting_for_board: "Waiting for board" };
 
-function Row({ b }: { b: AdminBuild }) {
+/** The header for rows of `AdminBuildRow`. */
+export function AdminBuildsHead() {
+  return (
+    <thead>
+      <tr>
+        <th scope="col">Build</th>
+        <th scope="col">User</th>
+        <th scope="col">Project</th>
+        <th scope="col">Status</th>
+        <th scope="col">Board</th>
+        <th scope="col">Total time</th>
+        <th scope="col">Build time</th>
+        <th scope="col">Submitted</th>
+      </tr>
+    </thead>
+  );
+}
+
+/** One row of a builds table; the user page reuses it. */
+export function AdminBuildRow({ b }: { b: AdminBuild }) {
   const shown = b.display_status in DISPLAY ? DISPLAY[b.display_status] : b.display_status;
   const tone = b.display_status === "waiting_for_board" ? "building" : b.display_status;
   return (
@@ -60,7 +79,7 @@ export function AdminBuilds() {
     <>
       <h1 className="page-title">All builds</h1>
       <p className="sub">
-        Everyone's builds, newest first. Total time runs from submit until the build is on a board; build time is the cloud build only.
+        Everyone's builds, newest first. Total time runs from submit to finish; build time is the cloud build only.
       </p>
       <div className="filters">
         <label>
@@ -91,19 +110,8 @@ export function AdminBuilds() {
         <>
           <div className="table-wrap">
             <table className="table">
-              <thead>
-                <tr>
-                  <th scope="col">Build</th>
-                  <th scope="col">User</th>
-                  <th scope="col">Project</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Board</th>
-                  <th scope="col">Total time</th>
-                  <th scope="col">Build time</th>
-                  <th scope="col">Submitted</th>
-                </tr>
-              </thead>
-              <tbody>{list.items.map((b) => <Row key={b.job_id} b={b} />)}</tbody>
+              <AdminBuildsHead />
+              <tbody>{list.items.map((b) => <AdminBuildRow key={b.job_id} b={b} />)}</tbody>
             </table>
           </div>
           <MoreButton hasMore={list.hasMore} busy={list.loadingMore} onMore={() => void list.more()} />

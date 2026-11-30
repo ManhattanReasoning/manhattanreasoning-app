@@ -125,7 +125,7 @@ export function AdminOverview() {
                   <tbody>
                     {d.top_users_this_month.map((u) => (
                       <tr key={u.username}>
-                        <th scope="row"><Link to={`/admin/builds?user=${encodeURIComponent(u.username)}`}>{u.username}</Link></th>
+                        <th scope="row"><Link to={`/admin/users/${encodeURIComponent(u.username)}`}>{u.username}</Link></th>
                         <td className="num">{u.builds}</td>
                         <td className="num">{u.build_minutes}</td>
                       </tr>
