@@ -33,6 +33,12 @@ jobs:
             echo "dev-only sign-in found in the production bundle" >&2
             exit 1
           fi
+      # GitHub Pages has no rewrite rules: a direct visit or reload of a
+      # client route (/admin, /builds/<id>, /settings) would get Pages' own
+      # "Page not found". Serving the app as 404.html lets react-router take
+      # it from there. (Pages still sends status 404; browsers render it.)
+      - name: SPA fallback for deep links
+        run: cp dist/index.html dist/404.html
       - if: github.event_name == 'push'
         uses: actions/upload-pages-artifact@v3
         with:
