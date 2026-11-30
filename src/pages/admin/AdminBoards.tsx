@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getAdminBoardEvents, getAdminBoards, type AdminBoard } from "../../api";
+import { endSessionAction, resetBoardAction } from "../../adminActions";
+import { ActionButton } from "../../components/AdminAction";
 import { Loading, LoadError, MoreButton, StateBadge } from "../../components/Bits";
 import { boardName, formatWhen, shortId } from "../../format";
 import { usePaged } from "../../usePaged";
@@ -17,7 +19,20 @@ function timeLeft(expires: string | null): string {
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
 }
 
-function BoardPanel({ board }: { board: AdminBoard }) {
+/** End session / Reset board, whichever apply to the board now. */
+export function BoardActions({ board, onDone }: { board: AdminBoard; onDone: () => void }) {
+  const end = endSessionAction(board);
+  const reset = resetBoardAction(board);
+  if (!end && !reset) return <span className="dim">—</span>;
+  return (
+    <span className="admin-actions">
+      <ActionButton spec={end} onDone={onDone} />
+      <ActionButton spec={reset} onDone={onDone} />
+    </span>
+  );
+}
+
+function BoardPanel({ board, onDone }: { board: AdminBoard; onDone: () => void }) {
   const events = usePaged(
     (cursor) => getAdminBoardEvents(board.fpga_id, cursor),
     String(board.fpga_id),
@@ -27,6 +42,13 @@ function BoardPanel({ board }: { board: AdminBoard }) {
       <h2 id="bd-h">
         {boardName(board.fpga_id)} <StateBadge state={board.state} />
       </h2>
+      <BoardActions
+        board={board}
+        onDone={() => {
+          onDone();
+          void events.reload();
+        }}
+      />
       <dl className="facts">
         <dt>In this state since</dt>
         <dd>{formatWhen(board.state_since)}</dd>
@@ -92,6 +114,7 @@ export function AdminBoards() {
                   <th scope="col">Held by</th>
                   <th scope="col">Time left</th>
                   <th scope="col">Build</th>
+                  <th scope="col" className="num">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -106,12 +129,13 @@ export function AdminBoards() {
                     <td>{b.owner ?? "—"}</td>
                     <td>{b.session ? timeLeft(b.session.expires_at) : "—"}</td>
                     <td>{b.current_job_id ? <Link to={`/builds/${b.current_job_id}`}>#{shortId(b.current_job_id)}</Link> : "—"}</td>
+                    <td className="num"><BoardActions board={b} onDone={() => void res.reload()} /></td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          {selected ? <BoardPanel board={selected} /> : null}
+          {selected ? <BoardPanel board={selected} onDone={() => void res.reload()} /> : null}
         </>
       )}
     </>

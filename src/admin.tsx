@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { probeAdmin } from "./api";
+import { ToastProvider } from "./components/AdminAction";
 import { Loading } from "./components/Bits";
 import { useResource } from "./useResource";
 
@@ -10,7 +11,11 @@ export const AdminContext = createContext<boolean | undefined>(undefined);
 /** Asks the API once whether this sign-in is an admin; the admin pages and nav link hang off it. */
 export function AdminProvider({ children }: { children: ReactNode }) {
   const probe = useResource(probeAdmin);
-  return <AdminContext.Provider value={probe.loading ? undefined : probe.data === true}>{children}</AdminContext.Provider>;
+  return (
+    <AdminContext.Provider value={probe.loading ? undefined : probe.data === true}>
+      <ToastProvider>{children}</ToastProvider>
+    </AdminContext.Provider>
+  );
 }
 
 export const useIsAdmin = () => useContext(AdminContext);

@@ -1,5 +1,7 @@
 import { Link, useSearchParams } from "react-router-dom";
 import { getAdminBuilds, type AdminBuild } from "../../api";
+import { cancelBuildAction } from "../../adminActions";
+import { ActionButton } from "../../components/AdminAction";
 import { Empty, Loading, LoadError, MoreButton, StatusBadge } from "../../components/Bits";
 import { PHASE_LABEL } from "../../phase";
 import { boardName, formatSeconds, formatWhen, shortId, stageLabel } from "../../format";
@@ -30,13 +32,14 @@ export function AdminBuildsHead() {
         <th scope="col">Total time</th>
         <th scope="col">Build time</th>
         <th scope="col">Submitted</th>
+        <th scope="col" className="num">Actions</th>
       </tr>
     </thead>
   );
 }
 
 /** One row of a builds table; the user page reuses it. */
-export function AdminBuildRow({ b }: { b: AdminBuild }) {
+export function AdminBuildRow({ b, onChanged }: { b: AdminBuild; onChanged: () => void }) {
   const shown = b.display_status in DISPLAY ? DISPLAY[b.display_status] : b.display_status;
   const tone = b.display_status === "waiting_for_board" ? "building" : b.display_status;
   return (
@@ -54,6 +57,7 @@ export function AdminBuildRow({ b }: { b: AdminBuild }) {
       <td>{formatSeconds(b.total_seconds)}</td>
       <td>{formatSeconds(b.build_seconds)}</td>
       <td title={formatWhen(b.created_at)}>{formatWhen(b.created_at)}</td>
+      <td className="num"><ActionButton spec={cancelBuildAction(b)} onDone={onChanged} /></td>
     </tr>
   );
 }
@@ -111,7 +115,7 @@ export function AdminBuilds() {
           <div className="table-wrap">
             <table className="table">
               <AdminBuildsHead />
-              <tbody>{list.items.map((b) => <AdminBuildRow key={b.job_id} b={b} />)}</tbody>
+              <tbody>{list.items.map((b) => <AdminBuildRow key={b.job_id} b={b} onChanged={() => void list.reload()} />)}</tbody>
             </table>
           </div>
           <MoreButton hasMore={list.hasMore} busy={list.loadingMore} onMore={() => void list.more()} />
