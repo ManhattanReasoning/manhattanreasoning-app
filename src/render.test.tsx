@@ -2,12 +2,14 @@
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import { ApiError, type PipelineStage, type RecentBuild } from "./api";
+import { ApiError, type MySession, type PipelineStage, type RecentBuild } from "./api";
 import { Account, Avatar } from "./components/Account";
 import { BuildsTable } from "./components/BuildsTable";
 import { cancelMessage, RunCard } from "./components/RunCard";
+import { atHardLimit, SessionCard } from "./components/SessionCard";
 import { Pipeline } from "./components/Pipeline";
 import { UsageMeter } from "./components/UsageMeter";
+import { formatUntil } from "./format";
 
 describe("rendering", () => {
   it("draws one via per pipeline stage and one wire between each pair", () => {
@@ -117,5 +119,48 @@ describe("cancelMessage", () => {
     expect(cancelMessage(new ApiError(403, "not_job_owner", "x"))).toBe("You can only cancel your own builds.");
     expect(cancelMessage(new ApiError(409, "conflict", "x"))).toMatch(/no longer be cancelled/);
     expect(cancelMessage(new ApiError(404, "not_found", "x"))).toBe("That build no longer exists.");
+  });
+});
+
+describe("board session card", () => {
+  const base: MySession = {
+    session_id: "11111111-2222-4333-8444-555555555555",
+    job_id: null,
+    owner: "octocat",
+    created_at: "2026-11-30T10:00:00Z",
+    expires_at: "2026-11-30T11:00:00Z",
+    idle_expires_at: "2026-11-30T11:00:00Z",
+    max_expires_at: "2026-11-30T12:00:00Z",
+    ended_at: null,
+    end_reason: null,
+    state: "reserved",
+  };
+  it("knows when the end time is the hard limit", () => {
+    expect(atHardLimit(base)).toBe(false);
+    expect(atHardLimit({ ...base, expires_at: base.max_expires_at as string })).toBe(true);
+    expect(atHardLimit({ ...base, max_expires_at: null })).toBe(false);
+  });
+  it("says what pushes the end back, and never names a board", () => {
+    const html = renderToString(<SessionCard session={base} />);
+    expect(html).toContain("You are holding a board");
+    expect(html).toContain("unless you keep using it");
+    expect(html).toContain("never past the hard limit");
+    expect(html).not.toMatch(/Board \d/);
+  });
+  it("warns that nothing extends it once it is the hard limit", () => {
+    const html = renderToString(<SessionCard session={{ ...base, expires_at: base.max_expires_at as string }} />);
+    expect(html).toContain("hard limit");
+    expect(html).toContain("will not extend it");
+  });
+  it("offers no way to release the board", () => {
+    const html = renderToString(<SessionCard session={base} />);
+    expect(html).not.toMatch(/Release/i);
+    expect(html).not.toContain("<button");
+  });
+  it("formats time left", () => {
+    const now = Date.parse("2026-11-30T10:00:00Z");
+    expect(formatUntil("2026-11-30T10:42:00Z", now)).toBe("in 42 min");
+    expect(formatUntil("2026-11-30T11:05:00Z", now)).toBe("in 1h 5m");
+    expect(formatUntil("2026-11-30T09:59:00Z", now)).toBe("now");
   });
 });

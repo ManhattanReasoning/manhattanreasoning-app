@@ -53,3 +53,21 @@ export const isInFlight = (status: string) => status === "queued" || status === 
 
 export const isFinished = (status: string) =>
   status === "complete" || status === "failed" || status === "cancelled";
+
+/** "in 42 min", "in 1h 5m", or "now" once the time has passed. */
+export function formatUntil(iso: string | null | undefined, now: number = Date.now()): string {
+  if (!iso) return "—";
+  const ms = new Date(iso).getTime() - now;
+  if (Number.isNaN(ms)) return "—";
+  const min = Math.ceil(ms / 60000);
+  if (min <= 0) return "now";
+  if (min < 60) return `in ${min} min`;
+  return `in ${Math.floor(min / 60)}h ${min % 60}m`;
+}
+
+/** The clock time only: "4:10 PM". */
+export const formatClock = (iso: string | null | undefined): string => {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+};

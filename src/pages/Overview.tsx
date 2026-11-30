@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { getOverview, getUsage } from "../api";
+import { getMySessions, getOverview, getUsage } from "../api";
 import { Empty, Loading, LoadError, Notice } from "../components/Bits";
 import { RunCard } from "../components/RunCard";
+import { SessionCard } from "../components/SessionCard";
 import { UsageMeter } from "../components/UsageMeter";
 import { isInFlight } from "../format";
 import { membershipAction, membershipSummary, membershipWarning } from "../membership";
@@ -12,6 +13,8 @@ export function Overview() {
   const usage = useResource(getUsage);
   // The API returns at most 50 builds and has no status filter, so Live and History split them here.
   const overview = useResource(() => getOverview(50), "", { refreshMs: listRefreshMs });
+  // Your board session, if you hold one; refreshed while the tab is visible, faster while you hold one.
+  const sessions = useResource(getMySessions, "", { refreshMs: (d) => (d && d.length > 0 ? 15000 : 30000) });
   const [picked, setPicked] = useState<"live" | "history" | null>(null);
   const builds = overview.data?.recent_builds ?? [];
   const live = builds.filter((b) => isInFlight(b.status));
@@ -35,6 +38,10 @@ export function Overview() {
           </p>
         </Notice>
       ) : null}
+
+      {(sessions.data ?? []).map((sess) => (
+        <SessionCard key={sess.session_id} session={sess} />
+      ))}
 
       <section aria-label="Builds" className="runs">
         {overview.data ? (

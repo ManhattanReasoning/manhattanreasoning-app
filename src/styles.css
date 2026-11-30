@@ -494,3 +494,7 @@ select {
 .cancel-error { color: var(--bad); font-size: 13px; }
 
 .pipeline-section { margin: 0 0 16px; }
+
+/* ---- board session card ---- */
+.session-card { margin-bottom: 16px; }
+.session-line { margin: 6px 0 4px; }

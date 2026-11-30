@@ -271,3 +271,25 @@ export async function openLogStream(
   };
   return close;
 }
+
+// ── your board session (orchestrator routers/sessions.py) ───────────────────
+// A session is one reservation of one board. It never says which board (that is for admins).
+// The dashboard only shows it; users cancel builds here, they do not release boards.
+// `expires_at` is when it ends unless you keep using it: the earlier of the idle deadline
+// (pushed back by use) and the hard maximum (never moves).
+
+export interface MySession {
+  session_id: string;
+  job_id: string | null;
+  owner: string;
+  created_at: string | null;
+  expires_at: string;
+  idle_expires_at: string | null;
+  max_expires_at: string | null;
+  ended_at: string | null;
+  end_reason: string | null;
+  state: string;
+}
+
+/** Your live sessions, newest first (usually none or one). */
+export const getMySessions = () => request<MySession[]>("/sessions");
