@@ -296,10 +296,60 @@ export interface AdminOverview {
     build_minutes: number;
     cost_estimate_usd: number;
     board_seconds: number | null;
+    // The fields below are newer (Cloud #170); absent from an older API.
+    since?: string | null;
+    cloud_builds?: number;
+    local_builds?: number;
+    board_sessions?: number;
+    board_users?: number;
   };
-  builds_per_day: { day: string; complete: number; failed: number; cancelled: number; in_progress: number }[];
-  failures_by_stage: { stage: string; count: number }[];
-  top_users_this_month: { username: string; build_minutes: number; builds: number }[];
+  builds_per_day: AdminBuildsOnDay[];
+  failures_by_stage: AdminStageFailures[];
+  top_users_this_month: AdminTopUser[];
+  /** The rate behind every cost estimate. Absent from an older API. */
+  cost_per_build_minute_usd?: number | null;
+}
+
+export interface AdminUserBuildsOnDay {
+  username: string;
+  builds: number;
+  cloud: number;
+  local: number;
+  build_minutes: number;
+}
+
+export interface AdminBuildsOnDay {
+  day: string;
+  complete: number;
+  failed: number;
+  cancelled: number;
+  in_progress: number;
+  cloud?: number;
+  local?: number;
+  by_user?: AdminUserBuildsOnDay[];
+}
+
+export interface AdminFailureCause {
+  cause: string;
+  count: number;
+  example_job_id: string;
+}
+
+export interface AdminStageFailures {
+  stage: string;
+  count: number;
+  label?: string | null;
+  description?: string | null;
+  causes?: AdminFailureCause[];
+}
+
+export interface AdminTopUser {
+  username: string;
+  build_minutes: number;
+  builds: number;
+  cloud_builds?: number;
+  local_builds?: number;
+  cost_estimate_usd?: number;
 }
 
 export interface AdminSession {
@@ -374,6 +424,11 @@ export interface AdminUser {
   builds: number;
   last_build_at: string | null;
   boards_held: number[];
+  // Newer fields (Cloud #170); absent from an older API.
+  builds_this_month?: number;
+  cloud_builds_this_month?: number;
+  local_builds_this_month?: number;
+  cost_this_month_usd?: number;
 }
 
 export interface AdminUserPage extends AdminPage<AdminUser> {

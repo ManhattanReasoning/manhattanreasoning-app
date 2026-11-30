@@ -6,7 +6,8 @@ import { boardName, formatWhen } from "../../format";
 import { usePaged } from "../../usePaged";
 import { useResource } from "../../useResource";
 import { AdminBuildRow, AdminBuildsHead } from "./AdminBuilds";
-import { QuotaCell } from "./AdminUsers";
+import { MonthBuilds, QuotaCell } from "./AdminUsers";
+import { money } from "../../adminOverview";
 
 /** One user's numbers and profile. Exported for the tests. */
 export function UserFacts({ u }: { u: AdminUserRow }) {
@@ -14,8 +15,16 @@ export function UserFacts({ u }: { u: AdminUserRow }) {
     <>
       <div className="tiles">
         <div className="tile">
-          <div className="label">Build minutes this month</div>
+          <div className="label">Cloud build minutes this month</div>
           <div className="val"><QuotaCell u={u} /></div>
+        </div>
+        <div className="tile">
+          <div className="label">Est. cost this month</div>
+          <div className="val">{money(u.cost_this_month_usd)}</div>
+        </div>
+        <div className="tile">
+          <div className="label">Builds this month</div>
+          <div className="val"><MonthBuilds u={u} /></div>
         </div>
         <div className="tile">
           <div className="label">Builds (all time)</div>

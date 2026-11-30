@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { getAdminUsers, type AdminUser } from "../../api";
 import { firstDir, overQuota, sortUsers, type SortDir, type UserSortKey } from "../../adminUsers";
 import { Empty, Loading, LoadError, MoreButton, StateBadge } from "../../components/Bits";
+import { money, splitText } from "../../adminOverview";
 import { boardName, formatWhen } from "../../format";
 import { usePaged } from "../../usePaged";
 
@@ -18,7 +19,9 @@ const COLUMNS: { key: UserSortKey; label: string; num?: boolean }[] = [
   { key: "username", label: "User" },
   { key: "status", label: "Status" },
   { key: "quota", label: "Build minutes this month", num: true },
-  { key: "builds", label: "Builds", num: true },
+  { key: "cost", label: "Est. cost", num: true },
+  { key: "builds_month", label: "Builds this month", num: true },
+  { key: "builds", label: "Builds (all time)", num: true },
   { key: "last_build", label: "Last build" },
   { key: "holding", label: "Holding" },
   { key: "max_boards", label: "Max boards", num: true },
@@ -33,6 +36,18 @@ export function QuotaCell({ u }: { u: Pick<AdminUser, "quota_used_minutes" | "qu
         {`${u.quota_used_minutes.toLocaleString()} / ${u.quota_limit_minutes.toLocaleString()}`}
       </span>
       {over ? <span className="badge badge-bad badge-tight">Over quota</span> : null}
+    </>
+  );
+}
+
+/** This month's builds, with the cloud/local split under it; "—" from an API without them. */
+export function MonthBuilds({ u }: { u: AdminUser }) {
+  if (u.builds_this_month == null) return <>—</>;
+  const split = splitText(u.cloud_builds_this_month, u.local_builds_this_month);
+  return (
+    <>
+      {u.builds_this_month.toLocaleString()}
+      {u.builds_this_month > 0 && split ? <div className="sub-line">{split}</div> : null}
     </>
   );
 }
@@ -80,6 +95,8 @@ export function UsersTable({
               </th>
               <td><StateBadge state={u.status} /></td>
               <td className="num"><QuotaCell u={u} /></td>
+              <td className="num">{money(u.cost_this_month_usd)}</td>
+              <td className="num"><MonthBuilds u={u} /></td>
               <td className="num">{u.builds.toLocaleString()}</td>
               <td>{formatWhen(u.last_build_at)}</td>
               <td>{u.boards_held.length > 0 ? u.boards_held.map(boardName).join(", ") : "—"}</td>
@@ -115,8 +132,9 @@ export function AdminUsers() {
     <>
       <h1 className="page-title">Users and applications</h1>
       <p className="sub">
-        Build minutes are this calendar month's quota counter (UTC). Builds and last build cover all time. Sorting
-        applies to the users loaded so far{list.hasMore ? "; load older users to sort everyone" : ""}.
+        Build minutes are this calendar month's quota counter (UTC): cloud builds only, since local builds use none of
+        our build time. Est. cost is those minutes × the build task's Fargate price. Builds (all time) and last build
+        cover all time. Sorting applies to the users loaded so far{list.hasMore ? "; load older users to sort everyone" : ""}.
       </p>
       <div className="view-tabs" role="tablist" aria-label="Filter by status">
         {TABS.map(([v, l]) => (

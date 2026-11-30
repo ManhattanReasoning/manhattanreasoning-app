@@ -532,3 +532,31 @@ select {
 .sort-mark { font-size: 9px; min-width: 9px; color: var(--ink-3); }
 .quota-over { color: var(--bad); font-weight: 600; }
 .badge-tight { margin-left: 6px; padding-top: 1px; padding-bottom: 1px; font-size: 11px; }
+/* admin overview: tile explanations, chart breakdown, failure causes */
+.has-tip { position: relative; cursor: help; }
+.has-tip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tip-mark { display: inline-block; width: 14px; height: 14px; line-height: 14px; text-align: center; border-radius: 50%; font-size: 10px; font-weight: 600; color: var(--ink-3); border: 1px solid var(--line); margin-left: 2px; }
+.tip { display: none; position: absolute; z-index: 20; left: 0; top: calc(100% + 6px); width: min(300px, 80vw); padding: 10px 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12); font-size: 12.5px; line-height: 1.45; font-weight: 400; }
+.has-tip:hover .tip, .has-tip:focus .tip, .has-tip:focus-within .tip { display: block; }
+.chart-col { position: relative; cursor: default; }
+.chart-col:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.chart-pop { position: absolute; z-index: 20; bottom: calc(100% + 4px); left: 0; width: max-content; max-width: min(320px, 80vw); padding: 10px 12px; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12); font-size: 12.5px; text-align: left; }
+.chart-pop-left { left: auto; right: 0; }
+.pop-h { margin: 0 0 4px; }
+.pop-line { margin: 0 0 4px; color: var(--ink-2); }
+.pie-row { display: flex; gap: 12px; align-items: flex-start; margin-top: 8px; }
+.pie { flex: none; }
+.pie-legend { list-style: none; margin: 0; padding: 0; }
+.pie-legend li { padding: 2px 0; white-space: nowrap; }
+.pie-name { margin-right: 4px; }
+.fail-list, .cause-list { list-style: none; margin: 0; padding: 0; }
+.fail-list > li { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.fail-list > li:last-child { border-bottom: none; }
+.fail-head { display: flex; justify-content: space-between; gap: 8px; }
+.fail-desc { margin: 4px 0 6px; }
+.cause-list li { padding: 3px 0 3px 10px; border-left: 2px solid var(--line); margin: 4px 0; }
+.cause { font-size: 12px; word-break: break-word; }
+.tiles-6 { display: grid; }
+.tiles-6 .tile:nth-child(n+4) .tip { left: auto; right: 0; }
+@media (max-width: 1100px) { .tiles-6 .tile .tip { left: 0; right: auto; } .tiles-6 .tile:nth-child(3n) .tip { left: auto; right: 0; } }
+@media (max-width: 760px) { .tiles-6 .tile .tip { left: 0; right: auto; } .tiles-6 .tile:nth-child(2n) .tip { left: auto; right: 0; } }
