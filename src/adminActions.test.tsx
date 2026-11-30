@@ -9,6 +9,8 @@ import {
   canCancelBuild,
   canConfirm,
   cancelBuildAction,
+  cancelSpec,
+  detailCancelKind,
   endSessionAction,
   explainActionError,
   reactivateAction,
@@ -278,5 +280,30 @@ describe("activity", () => {
       'href="/builds/5f0c0000-0000-4000-8000-000000000000"',
     );
     expect(html(<Target e={entry({ target_type: "board", target: "3" })} />)).toContain("Board 3");
+  });
+});
+
+describe("build detail Cancel", () => {
+  it("shows one Cancel: the owner's on your own build, the admin's on someone else's, none once on a board", () => {
+    for (const phase of ["queued", "building", "waiting"]) {
+      expect(detailCancelKind(phase, true, false)).toBe("owner");
+      expect(detailCancelKind(phase, true, true)).toBe("owner");
+      expect(detailCancelKind(phase, false, true)).toBe("admin");
+      expect(detailCancelKind(phase, false, false)).toBeNull();
+      // Still checking whether the viewer is an admin: no admin button yet.
+      expect(detailCancelKind(phase, false, undefined)).toBeNull();
+    }
+    for (const phase of ["flashing", "running", "complete", "failed", "cancelled"]) {
+      expect(detailCancelKind(phase, true, true)).toBeNull();
+      expect(detailCancelKind(phase, false, true)).toBeNull();
+    }
+  });
+
+  it("cancels someone else's build through the admin endpoint, reason optional", async () => {
+    const spec = cancelSpec({ job_id: "5f0c0000-0000-4000-8000-000000000000", owner: "bob" });
+    expect(spec.title).toBe("Cancel build #5f0c0000 by bob?");
+    expect(spec.reasonRequired).toBe(false);
+    expect(spec.path).toBe("/admin/builds/5f0c0000-0000-4000-8000-000000000000/cancel");
+    expect(actionBody(spec, "")).toEqual({});
   });
 });

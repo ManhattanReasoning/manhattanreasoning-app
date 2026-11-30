@@ -6,7 +6,10 @@ import { Logs } from "../components/Logs";
 import { PhaseBadge } from "../components/Phase";
 import { Pipeline } from "../components/Pipeline";
 import { formatWhen, isFinished, shortId } from "../format";
-import { buildPhase, canCancel, failedWhileFlashing } from "../phase";
+import { buildPhase, failedWhileFlashing } from "../phase";
+import { cancelSpec, detailCancelKind } from "../adminActions";
+import { useIsAdmin } from "../admin";
+import { ActionButton } from "../components/AdminAction";
 import { useSession } from "../session";
 import { useResource } from "../useResource";
 
@@ -39,6 +42,7 @@ function describe(phase: string, flashFailed: boolean): string {
 export function BuildDetail() {
   const { jobId = "" } = useParams();
   const { state: session } = useSession();
+  const isAdmin = useIsAdmin();
   // While the build is in flight, keep the stages and timings current (paused while the tab is hidden).
   const job = useResource(() => getJob(jobId), jobId, {
     refreshMs: (d) => (d && !isFinished(d.status) ? POLL_MS : 0),
@@ -51,9 +55,11 @@ export function BuildDetail() {
   const notFound = job.error instanceof ApiError && job.error.status === 404;
   const phase = data ? buildPhase(data.status, data.pipeline) : "";
   const live = data ? !isFinished(data.status) : false;
-  // An admin can open anyone's build, but the API only lets the owner cancel it (403 otherwise).
+  // The owner's Cancel (DELETE /jobs/{id}) only works on your own build (403 otherwise).
   const names = session.phase === "signedIn" ? [session.profile.username, session.profile.github_username] : [];
   const mine = !data?.submitted_by || names.includes(data.submitted_by);
+  // Someone else's build: an admin gets the admin Cancel instead (never both).
+  const cancelKind = detailCancelKind(phase, mine, isAdmin);
 
   return (
     <>
@@ -75,7 +81,10 @@ export function BuildDetail() {
             <span className="dim mono">#{shortId(data.job_id)}</span>
             <PhaseBadge status={data.status} statusDisplay={data.status_display} pipeline={data.pipeline} />
             <span className="spacer" />
-            {canCancel(phase) && mine ? <CancelButton jobId={data.job_id} onDone={() => void reload()} /> : null}
+            {cancelKind === "owner" ? <CancelButton jobId={data.job_id} onDone={() => void reload()} /> : null}
+            {cancelKind === "admin" ? (
+              <ActionButton spec={{ ...cancelSpec({ job_id: data.job_id, owner: data.owner || data.submitted_by }), label: "Cancel build" }} onDone={() => void reload()} small={false} />
+            ) : null}
           </div>
           <p className="sub">
             {describe(phase, failedWhileFlashing(data.pipeline))} · submitted by {data.submitted_by} · {data.relative_time ?? ""}{" "}

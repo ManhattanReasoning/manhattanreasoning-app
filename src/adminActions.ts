@@ -4,6 +4,7 @@
 import { ApiError, postAdminAction, type ActionResult, type AdminBoard, type AdminBuild, type AdminUser } from "./api";
 import { boardName, shortId } from "./format";
 import { explainError } from "./messages";
+import { canCancel } from "./phase";
 
 /** The API's limit on a reason. */
 export const MAX_REASON = 500;
@@ -71,6 +72,24 @@ export function canCancelBuild(b: Pick<AdminBuild, "status" | "display_status">)
 
 export function cancelBuildAction(b: AdminBuild): ActionSpec | null {
   if (!canCancelBuild(b)) return null;
+  return cancelSpec(b);
+}
+
+/**
+ * Which Cancel the build detail page shows, given the build's phase (`phase.ts`), whether it is the
+ * viewer's own build and whether the viewer is an admin. Never two: on their own build an admin
+ * gets the owner's Cancel (`DELETE /jobs/{id}`), as any user does; on someone else's, the admin
+ * Cancel (`POST /admin/builds/{id}/cancel`, audited, with a reason). Only before the board is
+ * involved: queued, building or waiting for a board.
+ */
+export function detailCancelKind(phase: string, mine: boolean, isAdmin: boolean | undefined): "owner" | "admin" | null {
+  if (!canCancel(phase)) return null;
+  if (mine) return "owner";
+  return isAdmin === true ? "admin" : null;
+}
+
+/** The admin Cancel for any build, by id and owner. */
+export function cancelSpec(b: { job_id: string; owner: string }): ActionSpec {
   return {
     label: "Cancel",
     title: `Cancel build #${shortId(b.job_id)} by ${b.owner}?`,
