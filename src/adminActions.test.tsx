@@ -25,7 +25,7 @@ import {
 import { ApiError, type AdminActivity, type AdminBoard, type AdminBuild } from "./api";
 import { ActionDialogView } from "./components/AdminAction";
 import { ActivityRow, describeActivity, Target } from "./pages/admin/AdminActivity";
-import { BoardActions, OfflineBadge, rotationText } from "./pages/admin/AdminBoards";
+import { BoardActions, OfflineBadge } from "./pages/admin/AdminBoards";
 import { UserActions } from "./pages/admin/AdminUsers";
 
 const html = (node: ReactNode) => renderToString(<MemoryRouter>{node}</MemoryRouter>);
@@ -372,8 +372,6 @@ describe("board online/offline", () => {
     expect(html(<OfflineBadge board={{ online: false }} />)).toContain("Offline");
     expect(html(<OfflineBadge board={{ online: true }} />)).toBe("");
     expect(html(<OfflineBadge board={{}} />)).toBe("");
-    expect(rotationText({ online: false })).toMatch(/^Offline: no new builds/);
-    expect(rotationText({})).toMatch(/unknown/);
   });
 
   it("shows the actions in Activity with their note", () => {

@@ -612,3 +612,12 @@ select {
 .usage-table summary { cursor: pointer; color: var(--ink-2); }
 .usage-table .table-wrap { max-height: 320px; overflow: auto; margin-top: 8px; }
 .usage-tick { stroke: var(--line); stroke-width: 1; }
+
+/* ---- admin board detail: numbers and history ---- */
+.board-tiles { margin-top: 12px; }
+.board-tiles .tile { flex: 1 1 140px; }
+.history-list { list-style: none; margin: 0; padding: 0; }
+.history-row { display: grid; grid-template-columns: 170px 76px 1fr; gap: 10px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: 14px; }
+.history-row:last-child { border-bottom: none; }
+.history-kind { justify-self: start; }
+@media (max-width: 640px) { .history-row { grid-template-columns: 1fr; gap: 2px; } }

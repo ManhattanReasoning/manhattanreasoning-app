@@ -186,9 +186,12 @@ export function UsageBody({
   );
 }
 
-/** "Boards reserved" over 24h / 7d / 30d, at the top of the admin Boards page. */
-export function BoardUsageChart() {
-  const [preset, setPreset] = useState(PRESETS[0].key);
+/**
+ * "Boards reserved" over 24h / 7d / 30d, at the top of the admin Boards page. The range is the
+ * page's (`preset`, `onPreset`), so the board detail panel shows its numbers over the same range.
+ */
+export function BoardUsageChart({ preset, onPreset }: { preset: string; onPreset: (key: string) => void }) {
+  const setPreset = onPreset;
   const p = presetByKey(preset);
   const res = useResource(() => getAdminBoardUsage(usageQuery(p, new Date())), preset, { refreshMs: () => REFRESH_MS });
   const id = useId();
