@@ -621,3 +621,11 @@ select {
 .history-row:last-child { border-bottom: none; }
 .history-kind { justify-self: start; }
 @media (max-width: 640px) { .history-row { grid-template-columns: 1fr; gap: 2px; } }
+
+/* ---- usage chart: who held the boards ---- */
+.usage-owners { list-style: none; margin: 6px 0 0; padding: 6px 0 0; border-top: 1px solid var(--line-soft); }
+.usage-owners li { display: flex; justify-content: space-between; gap: 16px; line-height: 1.6; }
+.usage-owner { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 190px; }
+.usage-owner-val { font-variant-numeric: tabular-nums; font-weight: 600; }
+.usage-owners li.dim .usage-owner-val { font-weight: 400; }
+.usage-who { font-size: 12.5px; color: var(--ink-2); }

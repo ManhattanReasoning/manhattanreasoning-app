@@ -1,20 +1,23 @@
 // The "Boards reserved" chart: presets, geometry, words, and what each load state draws.
 // Shapes follow GET /admin/boards/usage (Cloud #185); the numbers are made up.
 import { renderToString } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, getAdminBoardUsage, NetworkError, type BoardUsage } from "./api";
 import {
   boards,
+  boards1,
   bucketAt,
   explainUsageError,
   isEmptyUsage,
+  ownerLines,
   presetByKey,
   PRESETS,
   usageGeometry,
   usageQuery,
   usageSummary,
 } from "./boardUsage";
-import { UsageBody } from "./components/BoardUsageChart";
+import { OwnerList, UsageBody, WhoCell } from "./components/BoardUsageChart";
 
 const H = 3600_000;
 const T0 = Date.parse("2026-12-01T00:00:00Z");
@@ -111,7 +114,11 @@ describe("words", () => {
 
 describe("load states", () => {
   const body = (p: Partial<Parameters<typeof UsageBody>[0]>) =>
-    renderToString(<UsageBody data={undefined} error={undefined} loading={false} presetKey="24h" onRetry={() => {}} {...p} />);
+    renderToString(
+      <MemoryRouter>
+        <UsageBody data={undefined} error={undefined} loading={false} presetKey="24h" onRetry={() => {}} {...p} />
+      </MemoryRouter>,
+    );
 
   it("shows loading, then an error with a retry", () => {
     expect(body({ loading: true })).toMatch(/Loading/);
@@ -153,5 +160,79 @@ describe("time ticks", () => {
     const month = timeTicks(t0, t0 + 30 * 24 * H);
     expect(month.length).toBeLessThanOrEqual(6);
     for (const t of month) expect(new Date(t).getHours()).toBe(0);
+  });
+});
+
+describe("who held the boards", () => {
+  const bucket = (by_owner: { owner: string; reserved: number }[], others: { owners: number; reserved: number } | null = null) => ({
+    start: iso(T0),
+    end: iso(T0 + H),
+    reserved: by_owner.reduce((n, o) => n + o.reserved, 0) + (others?.reserved ?? 0),
+    board_seconds: 0,
+    by_owner: by_owner.map((o) => ({ ...o, board_seconds: Math.round(o.reserved * 3600) })),
+    others: others ? { ...others, board_seconds: Math.round(others.reserved * 3600) } : null,
+  });
+  const text = (s: string) => s.replace(/<!-- -->/g, "");
+
+  it("shows average boards to one decimal, and a sliver as <0.1", () => {
+    expect(boards1(2)).toBe("2.0");
+    expect(boards1(0.333)).toBe("0.3");
+    expect(boards1(0.04)).toBe("<0.1");
+    expect(boards1(0)).toBe("0.0");
+  });
+
+  it("lists up to five owners, then one line for everyone else", () => {
+    const b = bucket(
+      [
+        { owner: "alice", reserved: 2 },
+        { owner: "bob", reserved: 0.333 },
+      ],
+      null,
+    );
+    expect(ownerLines(b)).toEqual([
+      { owner: "alice", label: "alice", value: "2.0" },
+      { owner: "bob", label: "bob", value: "0.3" },
+    ]);
+    const many = bucket(
+      ["a", "b", "c", "d", "e"].map((owner) => ({ owner, reserved: 1 })),
+      { owners: 3, reserved: 0.75 },
+    );
+    const lines = ownerLines(many);
+    expect(lines).toHaveLength(6);
+    expect(lines[5]).toEqual({ owner: null, label: "3 others", value: "0.8" });
+    // More owners than the limit (a server sending more) fold into the same line.
+    const folded = ownerLines(many, 3);
+    expect(folded.map((l) => l.label)).toEqual(["a", "b", "c", "5 others"]);
+    expect(folded[3].value).toBe("2.8");
+    expect(ownerLines(bucket([], { owners: 1, reserved: 0.2 }))[0].label).toBe("1 other");
+  });
+
+  it("shows nothing on an older API without the breakdown", () => {
+    const old = { start: iso(T0), end: iso(T0 + H), reserved: 1, board_seconds: 3600 };
+    expect(ownerLines(old)).toEqual([]);
+    expect(renderToString(<OwnerList bucket={old} />)).toBe("");
+  });
+
+  it("puts the owners in the tooltip and links them from the table", () => {
+    const b = bucket([{ owner: "alice", reserved: 1.5 }], { owners: 2, reserved: 0.5 });
+    const tip = text(renderToString(<OwnerList bucket={b} />));
+    expect(tip).toContain("alice");
+    expect(tip).toContain("1.5");
+    expect(tip).toContain("2 others");
+    const cell = text(renderToString(<MemoryRouter><WhoCell bucket={b} /></MemoryRouter>));
+    expect(cell).toContain('href="/admin/users/alice"');
+    expect(cell).toContain("2 others 0.5");
+  });
+
+  it("adds a Who column to the table view", () => {
+    const d = usage([1]);
+    d.items[0].by_owner = [{ owner: "carol", reserved: 1, board_seconds: 3600 }];
+    const out = renderToString(
+      <MemoryRouter>
+        <UsageBody data={d} error={undefined} loading={false} presetKey="24h" onRetry={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(out).toContain("Who (average boards)");
+    expect(out).toContain('href="/admin/users/carol"');
   });
 });
