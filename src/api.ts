@@ -113,6 +113,8 @@ export interface RecentBuild {
   /** Admin-only. The user dashboard never shows which board a build ran on. */
   board_id?: string | null;
   command: string | null;
+  /** True: built on the user's machine (`mrg run --local`); false: a cloud build. Absent from older APIs. */
+  local_build?: boolean;
 }
 
 export interface Overview {
@@ -176,6 +178,8 @@ export interface JobDetail {
   output: string | null;
   pipeline: PipelineStage[];
   logs_streaming: boolean;
+  /** True: built on the user's machine (`mrg run --local`); false: a cloud build. Absent from older APIs. */
+  local_build?: boolean;
 }
 
 // ── calls ───────────────────────────────────────────────────────────────────

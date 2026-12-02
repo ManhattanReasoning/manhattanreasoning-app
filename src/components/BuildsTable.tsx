@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import type { RecentBuild } from "../api";
 import { formatWhen, shortId } from "../format";
+import { BuildSource } from "./Bits";
 import { RowStatus } from "./Phase";
 
 export function BuildsTable({ builds }: { builds: RecentBuild[] }) {
@@ -24,7 +25,10 @@ export function BuildsTable({ builds }: { builds: RecentBuild[] }) {
                   #{shortId(b.job_id)}
                 </Link>
               </th>
-              <td>{b.project ?? b.name}</td>
+              <td>
+                {b.project ?? b.name}
+                <BuildSource local={b.local_build} />
+              </td>
               <td>
                 <RowStatus build={b} />
               </td>

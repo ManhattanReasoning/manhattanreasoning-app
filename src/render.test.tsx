@@ -56,6 +56,32 @@ describe("rendering", () => {
     expect(html).toContain("5m 0s");
   });
 
+  it("labels local and cloud builds, and neither from an older API", () => {
+    const base: RecentBuild = {
+      job_id: "0b6f3c1e-0000-4000-8000-000000000000",
+      name: "design.v",
+      project: "gcd_crc",
+      status: "complete",
+      status_display: "Passed",
+      submitted_at: "2026-11-16T10:00:00Z",
+      relative_time: "2 hours ago",
+      duration_seconds: 270,
+      duration_formatted: "00:04:30",
+      command: null,
+    };
+    const render = (b: RecentBuild) =>
+      renderToString(
+        <MemoryRouter>
+          <BuildsTable builds={[b]} />
+        </MemoryRouter>,
+      );
+    expect(render({ ...base, local_build: true })).toContain(">Local<");
+    expect(render({ ...base, local_build: false })).toContain(">Cloud<");
+    const old = render(base);
+    expect(old).not.toContain(">Local<");
+    expect(old).not.toContain(">Cloud<");
+  });
+
   it("caps the meter at the limit", () => {
     const html = renderToString(<UsageMeter used={1200} limit={1000} remaining={0} month="2026-11" />);
     expect(html).toContain("width:100%");
