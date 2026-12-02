@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
-import { getAdminBoardUsage, type BoardUsage } from "../api";
+import { Link } from "react-router-dom";
+import { getAdminBoardUsage, type BoardUsage, type BoardUsageBucket } from "../api";
 import {
   boards,
   bucketAt,
@@ -7,6 +8,7 @@ import {
   explainUsageError,
   FRAME,
   isEmptyUsage,
+  ownerLines,
   presetByKey,
   PRESETS,
   tickLabel,
@@ -109,9 +111,42 @@ export function UsagePlot({ data, rangeMs, stepWords }: { data: BoardUsage; rang
             <strong>{boards(b.reserved)}</strong> of {data.total_boards} boards reserved on average
           </div>
           <div className="dim small">{formatSeconds(b.board_seconds)} of board time</div>
+          <OwnerList bucket={b} />
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Who held the boards in a bucket, in the tooltip: each owner and their average boards. */
+export function OwnerList({ bucket }: { bucket: BoardUsageBucket }) {
+  const lines = ownerLines(bucket);
+  if (lines.length === 0) return null;
+  return (
+    <ul className="usage-owners" aria-label="Average boards by person">
+      {lines.map((l) => (
+        <li key={l.label} className={l.owner ? "" : "dim"}>
+          <span className="usage-owner">{l.label}</span>
+          <span className="usage-owner-val">{l.value}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The compact "who" cell of the table: owners link to their admin page. */
+export function WhoCell({ bucket }: { bucket: BoardUsageBucket }) {
+  const lines = ownerLines(bucket);
+  if (lines.length === 0) return <>—</>;
+  return (
+    <>
+      {lines.map((l, i) => (
+        <span key={l.label}>
+          {i > 0 ? ", " : null}
+          {l.owner ? <Link to={`/admin/users/${encodeURIComponent(l.owner)}`}>{l.owner}</Link> : l.label} {l.value}
+        </span>
+      ))}
+    </>
   );
 }
 
@@ -127,6 +162,7 @@ function UsageTable({ data }: { data: BoardUsage }) {
               <th scope="col">Period</th>
               <th scope="col" className="num">Boards reserved (average)</th>
               <th scope="col" className="num">Board time</th>
+              <th scope="col">Who (average boards)</th>
             </tr>
           </thead>
           <tbody>
@@ -135,6 +171,9 @@ function UsageTable({ data }: { data: BoardUsage }) {
                 <td>{bucketWhen(b)}</td>
                 <td className="num">{boards(b.reserved)}</td>
                 <td className="num">{formatSeconds(b.board_seconds)}</td>
+                <td className="usage-who">
+                  <WhoCell bucket={b} />
+                </td>
               </tr>
             ))}
           </tbody>

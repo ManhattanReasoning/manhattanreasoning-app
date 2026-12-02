@@ -479,6 +479,13 @@ export interface ActionResult {
   audit_logged?: boolean;
 }
 
+/** One session owner's share of a usage bucket. `owner` is the account's internal name. */
+export interface OwnerUsage {
+  owner: string;
+  reserved: number;
+  board_seconds: number;
+}
+
 /** One bucket of `GET /admin/boards/usage`. */
 export interface BoardUsageBucket {
   start: string;
@@ -487,6 +494,12 @@ export interface BoardUsageBucket {
   /** Average boards reserved over the bucket: `board_seconds` / its length. */
   reserved: number;
   board_seconds: number;
+  /**
+   * Who held them: the top owners (at most 5), most first, plus everyone else in `others`; their
+   * `reserved` add up to the bucket's. Absent from an API older than this breakdown.
+   */
+  by_owner?: OwnerUsage[];
+  others?: { owners: number; reserved: number; board_seconds: number } | null;
 }
 
 /** One line of a board's history (`GET /admin/boards/{id}/history`, Cloud #185). */

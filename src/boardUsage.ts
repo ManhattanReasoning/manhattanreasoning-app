@@ -135,3 +135,35 @@ export function explainUsageError(err: unknown): string {
   if (err instanceof ApiError && err.status === 422) return `The API refused the range: ${err.message}`;
   return explainError(err);
 }
+
+/** Average boards to one decimal; a share too small to show as 0.1 reads "<0.1", not "0.0". */
+export function boards1(n: number): string {
+  if (n > 0 && n < 0.05) return "<0.1";
+  return n.toFixed(1);
+}
+
+/** At most this many owner lines in the tooltip; the rest go on one "N others" line. */
+export const MAX_OWNER_LINES = 5;
+
+export interface OwnerLine {
+  /** The owner's name, or null for the "others" line. */
+  owner: string | null;
+  label: string;
+  value: string;
+}
+
+/**
+ * Who held the boards in a bucket, for the tooltip and the table: up to `MAX_OWNER_LINES` owners,
+ * then one line for everyone else (the API's `others`, plus any owners past the limit). Empty on an
+ * older API that sends no breakdown.
+ */
+export function ownerLines(b: BoardUsageBucket, max = MAX_OWNER_LINES): OwnerLine[] {
+  const owners = b.by_owner ?? [];
+  const shown = owners.slice(0, max);
+  const lines: OwnerLine[] = shown.map((o) => ({ owner: o.owner, label: o.owner, value: boards1(o.reserved) }));
+  const extra = owners.slice(max);
+  const count = extra.length + (b.others?.owners ?? 0);
+  const reserved = extra.reduce((n, o) => n + o.reserved, 0) + (b.others?.reserved ?? 0);
+  if (count > 0) lines.push({ owner: null, label: `${count} other${count === 1 ? "" : "s"}`, value: boards1(reserved) });
+  return lines;
+}
