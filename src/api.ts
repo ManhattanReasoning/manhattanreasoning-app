@@ -378,6 +378,11 @@ export interface AdminBoard {
   jtag_present: boolean | null;
   network_up: boolean | null;
   last_error: { at: string | null; reason: string | null } | null;
+  /**
+   * False when an admin took the board out of the build rotation (`POST /admin/boards/{id}/offline`).
+   * Absent from an API older than the online/offline actions; then the app offers neither.
+   */
+  online?: boolean;
 }
 
 export interface AdminBoardEvent {
@@ -467,6 +472,32 @@ export interface ActionResult {
   sessions_ended?: number[];
   builds_cancelled?: string[];
   builds_not_cancelled?: string[];
+  /**
+   * Online/offline only: false when the change was made but its audit line could not be written,
+   * so it won't show on the Activity page. Every other action is refused instead.
+   */
+  audit_logged?: boolean;
+}
+
+/** One bucket of `GET /admin/boards/usage`. */
+export interface BoardUsageBucket {
+  start: string;
+  /** The last bucket ends at the request's end (now) and may be shorter. */
+  end: string;
+  /** Average boards reserved over the bucket: `board_seconds` / its length. */
+  reserved: number;
+  board_seconds: number;
+}
+
+/** Boards reserved over time (`GET /admin/boards/usage`, Cloud #185). */
+export interface BoardUsage {
+  generated_at: string;
+  start: string;
+  end: string;
+  step_seconds: number;
+  /** Boards in service now (not per bucket). */
+  total_boards: number;
+  items: BoardUsageBucket[];
 }
 
 /**
@@ -490,6 +521,8 @@ function query(params: Record<string, string | number | undefined | null>): stri
 
 export const getAdminOverview = () => request<AdminOverview>("/admin/overview");
 export const getAdminBoards = () => request<{ items: AdminBoard[] }>("/admin/boards");
+export const getAdminBoardUsage = (f: { start: string; step: number }) =>
+  request<BoardUsage>(`/admin/boards/usage${query(f)}`);
 export const getAdminBoardEvents = (fpgaId: number, cursor?: string | null) =>
   request<AdminPage<AdminBoardEvent>>(`/admin/boards/${fpgaId}/events${query({ limit: 20, cursor })}`);
 export const getAdminBuilds = (f: { status?: string; user?: string; fpga_id?: string; cursor?: string | null }) =>

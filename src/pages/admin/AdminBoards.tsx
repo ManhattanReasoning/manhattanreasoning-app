@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getAdminBoardEvents, getAdminBoards, type AdminBoard } from "../../api";
-import { endSessionAction, resetBoardAction } from "../../adminActions";
+import { availabilityAction, endSessionAction, resetBoardAction } from "../../adminActions";
 import { ActionButton } from "../../components/AdminAction";
+import { BoardUsageChart } from "../../components/BoardUsageChart";
 import { Loading, LoadError, MoreButton, StateBadge } from "../../components/Bits";
 import { boardName, formatWhen, shortId } from "../../format";
 import { usePaged } from "../../usePaged";
@@ -19,18 +20,35 @@ function timeLeft(expires: string | null): string {
   return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
 }
 
-/** End session / Reset board, whichever apply to the board now. */
+/** End session / Reset board / Take offline or Bring online, whichever apply to the board now. */
 export function BoardActions({ board, onDone }: { board: AdminBoard; onDone: () => void }) {
   const end = endSessionAction(board);
   const reset = resetBoardAction(board);
-  if (!end && !reset) return <span className="dim">—</span>;
+  const availability = availabilityAction(board);
+  if (!end && !reset && !availability) return <span className="dim">—</span>;
   return (
     <span className="admin-actions">
       <ActionButton spec={end} onDone={onDone} />
       <ActionButton spec={reset} onDone={onDone} />
+      <ActionButton spec={availability} onDone={onDone} />
     </span>
   );
 }
+
+/** "Offline" next to the state for a board out of the build rotation. */
+export function OfflineBadge({ board }: { board: Pick<AdminBoard, "online"> }) {
+  if (board.online !== false) return null;
+  return (
+    <span className="badge badge-bad badge-tight" title="Taken out of the build rotation: no new builds are placed on it.">
+      <span className="badge-dot" aria-hidden="true" />
+      Offline
+    </span>
+  );
+}
+
+/** Whether new builds can be placed on the board, for the detail panel. */
+export const rotationText = (b: Pick<AdminBoard, "online">) =>
+  b.online === undefined ? "unknown (older API)" : b.online ? "Online: takes new builds" : "Offline: no new builds are placed on it (see Activity for who and why)";
 
 function BoardPanel({ board, onDone }: { board: AdminBoard; onDone: () => void }) {
   const events = usePaged(
@@ -40,7 +58,7 @@ function BoardPanel({ board, onDone }: { board: AdminBoard; onDone: () => void }
   return (
     <section className="panel" aria-labelledby="bd-h">
       <h2 id="bd-h">
-        {boardName(board.fpga_id)} <StateBadge state={board.state} />
+        {boardName(board.fpga_id)} <StateBadge state={board.state} /> <OfflineBadge board={board} />
       </h2>
       <BoardActions
         board={board}
@@ -50,6 +68,8 @@ function BoardPanel({ board, onDone }: { board: AdminBoard; onDone: () => void }
         }}
       />
       <dl className="facts">
+        <dt>Build rotation</dt>
+        <dd>{rotationText(board)}</dd>
         <dt>In this state since</dt>
         <dd>{formatWhen(board.state_since)}</dd>
         <dt>Held by</dt>
@@ -100,7 +120,11 @@ export function AdminBoards() {
   return (
     <>
       <h1 className="page-title">Boards</h1>
-      <p className="sub">{boards.length > 0 ? `${boards.length} boards` : "The FPGA cluster"}. Select a board for its details.</p>
+      <p className="sub">
+        {boards.length > 0 ? `${boards.length} boards` : "The FPGA cluster"}
+        {boards.some((b) => b.online === false) ? `, ${boards.filter((b) => b.online === false).length} offline` : ""}. Select a board for its details.
+      </p>
+      <BoardUsageChart />
       {!res.data ? (
         res.loading ? <Loading what="boards" /> : <LoadError error={res.error} onRetry={() => void res.reload()} />
       ) : (
@@ -125,7 +149,7 @@ export function AdminBoards() {
                         {boardName(b.fpga_id)}
                       </button>
                     </th>
-                    <td><StateBadge state={b.state} /></td>
+                    <td><StateBadge state={b.state} /><OfflineBadge board={b} /></td>
                     <td>{b.owner ?? "—"}</td>
                     <td>{b.session ? timeLeft(b.session.expires_at) : "—"}</td>
                     <td>{b.current_job_id ? <Link to={`/builds/${b.current_job_id}`}>#{shortId(b.current_job_id)}</Link> : "—"}</td>
