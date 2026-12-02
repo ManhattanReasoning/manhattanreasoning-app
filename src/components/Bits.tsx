@@ -22,6 +22,16 @@ export function StatusBadge({ status, label }: { status: string; label?: string 
   );
 }
 
+/** Where the bitstream was built: "Local" (mrg run --local) or "Cloud". Nothing from an API without the field. */
+export function BuildSource({ local }: { local: boolean | undefined }) {
+  if (local === undefined) return null;
+  return (
+    <span className="badge badge-tight" title={local ? "Built on your machine (mrg run --local)" : "Built in the cloud"}>
+      {local ? "Local" : "Cloud"}
+    </span>
+  );
+}
+
 export function Loading({ what }: { what: string }) {
   return (
     <p className="state" role="status">

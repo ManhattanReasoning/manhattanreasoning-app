@@ -1,6 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { ApiError, getJob, getOverview } from "../api";
-import { Loading, LoadError } from "../components/Bits";
+import { BuildSource, Loading, LoadError } from "../components/Bits";
 import { CancelButton } from "../components/CancelButton";
 import { Logs } from "../components/Logs";
 import { PhaseBadge } from "../components/Phase";
@@ -79,6 +79,7 @@ export function BuildDetail() {
           <div className="detail-head">
             <h1 className="page-title">{project ?? data.name}</h1>
             <span className="dim mono">#{shortId(data.job_id)}</span>
+            <BuildSource local={data.local_build} />
             <PhaseBadge status={data.status} statusDisplay={data.status_display} pipeline={data.pipeline} />
             <span className="spacer" />
             {cancelKind === "owner" ? <CancelButton jobId={data.job_id} onDone={() => void reload()} /> : null}
