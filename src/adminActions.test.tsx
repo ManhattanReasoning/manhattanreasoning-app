@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   actionBody,
+  availabilityAction,
   canCancelBuild,
   canConfirm,
   cancelBuildAction,
@@ -18,12 +19,13 @@ import {
   resetBoardAction,
   runAction,
   successMessage,
+  successTone,
   suspendAction,
 } from "./adminActions";
 import { ApiError, type AdminActivity, type AdminBoard, type AdminBuild } from "./api";
 import { ActionDialogView } from "./components/AdminAction";
-import { describeActivity, Target } from "./pages/admin/AdminActivity";
-import { BoardActions } from "./pages/admin/AdminBoards";
+import { ActivityRow, describeActivity, Target } from "./pages/admin/AdminActivity";
+import { BoardActions, OfflineBadge } from "./pages/admin/AdminBoards";
 import { UserActions } from "./pages/admin/AdminUsers";
 
 const html = (node: ReactNode) => renderToString(<MemoryRouter>{node}</MemoryRouter>);
@@ -305,5 +307,99 @@ describe("build detail Cancel", () => {
     expect(spec.reasonRequired).toBe(false);
     expect(spec.path).toBe("/admin/builds/5f0c0000-0000-4000-8000-000000000000/cancel");
     expect(actionBody(spec, "")).toEqual({});
+  });
+});
+
+describe("board online/offline", () => {
+  it("offers Take offline on an online board, Bring online on an offline one, and neither on an older API", () => {
+    expect(availabilityAction(board({}))).toBeNull();
+    expect(availabilityAction(board({ online: true }))?.label).toBe("Take offline");
+    expect(availabilityAction(board({ online: false }))?.label).toBe("Bring online");
+    // Whatever the board is doing: offline never ends a session, so it is offered while held too.
+    for (const state of ["idle", "programming", "reserved", "dirty", "error"])
+      expect(availabilityAction(board({ state, online: true, owner: "bob", session }))).not.toBeNull();
+    expect(html(<BoardActions board={board({ online: true })} onDone={() => {}} />)).toContain(">Take offline<");
+    expect(html(<BoardActions board={board({ online: false })} onDone={() => {}} />)).toContain(">Bring online<");
+  });
+
+  it("says what offline does and doesn't do, and takes an optional note", () => {
+    const off = availabilityAction(board({ online: true }))!;
+    expect(off.title).toBe("Take Board 3 offline?");
+    expect(off.consequence).toMatch(/stops being given new builds/);
+    expect(off.consequence).toMatch(/Nothing running is ended: a session already on it runs until it's released/);
+    expect(off.consequence).toMatch(/Builds waiting for peripherals that only offline boards have are failed/);
+    expect(off.reasonRequired).toBe(false);
+    expect(off.reasonLabel).toBe("Note");
+    expect(canConfirm(off, "", false)).toBe(true);
+    const out = html(
+      <ActionDialogView spec={off} reason="" busy={false} error={null} onReason={() => {}} onConfirm={() => {}} onClose={() => {}} />,
+    );
+    expect(out).toContain("Note");
+    expect(out).toContain("(optional)");
+    expect(out).not.toContain('aria-required="true"');
+  });
+
+  it("posts to the admin online/offline endpoints with the note, or no body fields without one", async () => {
+    const calls: { url: string; init: RequestInit }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push({ url, init });
+      return new Response(JSON.stringify({ action: "board:offline", target_type: "board", target: "3", reason: null, at: "", audit_logged: true }));
+    });
+    try {
+      await runAction(availabilityAction(board({ online: true }))!, "  JTAG flaky ");
+      await runAction(availabilityAction(board({ online: false }))!, "");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(calls.map((c) => new URL(c.url).pathname)).toEqual(["/admin/boards/3/offline", "/admin/boards/3/online"]);
+    expect(calls.map((c) => JSON.parse(String(c.init.body)))).toEqual([{ reason: "JTAG flaky" }, {}]);
+    expect(calls.every((c) => c.init.method === "POST" && c.init.credentials === "include")).toBe(true);
+  });
+
+  it("warns when the change was made but not written to the audit log", () => {
+    const r = { action: "board:offline", target_type: "board", target: "3", reason: "flaky", at: "" };
+    expect(successMessage({ ...r, audit_logged: true })).toBe("Board 3 is offline: no new builds will be placed on it.");
+    expect(successTone({ ...r, audit_logged: true })).toBe("good");
+    // An older API without the field counts as logged.
+    expect(successTone(r)).toBe("good");
+    const lost = { ...r, audit_logged: false };
+    expect(successMessage(lost)).toMatch(/^Board 3 is offline.*audit log couldn't be written.*won't appear on the Activity page/);
+    expect(successTone(lost)).toBe("warn");
+    expect(successMessage({ ...r, action: "board:online" })).toBe("Board 3 is back online.");
+  });
+
+  it("marks offline boards", () => {
+    expect(html(<OfflineBadge board={{ online: false }} />)).toContain("Offline");
+    expect(html(<OfflineBadge board={{ online: true }} />)).toBe("");
+    expect(html(<OfflineBadge board={{}} />)).toBe("");
+  });
+
+  it("shows the actions in Activity with their note", () => {
+    const e: AdminActivity = {
+      at: "2026-12-02T12:00:00Z",
+      source: "audit",
+      actor: "ana",
+      actor_type: "admin",
+      action: "board:offline",
+      target_type: "board",
+      target: "4",
+      from_state: null,
+      to_state: null,
+      reason: "JTAG drops out under load",
+      via: "dashboard",
+    };
+    expect(describeActivity(e)).toBe("Board taken offline");
+    expect(describeActivity({ ...e, action: "board:online" })).toBe("Board brought online");
+    const row = html(
+      <table>
+        <tbody>
+          <ActivityRow e={e} />
+        </tbody>
+      </table>,
+    );
+    expect(row).toContain("Board taken offline");
+    expect(row).toContain("Board 4");
+    expect(row).toContain("JTAG drops out under load");
+    expect(row.replace(/<!-- -->/g, "")).toContain("via dashboard");
   });
 });

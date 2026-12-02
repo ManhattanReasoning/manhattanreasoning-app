@@ -378,6 +378,11 @@ export interface AdminBoard {
   jtag_present: boolean | null;
   network_up: boolean | null;
   last_error: { at: string | null; reason: string | null } | null;
+  /**
+   * False when an admin took the board out of the build rotation (`POST /admin/boards/{id}/offline`).
+   * Absent from an API older than the online/offline actions; then the app offers neither.
+   */
+  online?: boolean;
 }
 
 export interface AdminBoardEvent {
@@ -467,6 +472,69 @@ export interface ActionResult {
   sessions_ended?: number[];
   builds_cancelled?: string[];
   builds_not_cancelled?: string[];
+  /**
+   * Online/offline only: false when the change was made but its audit line could not be written,
+   * so it won't show on the Activity page. Every other action is refused instead.
+   */
+  audit_logged?: boolean;
+}
+
+/** One bucket of `GET /admin/boards/usage`. */
+export interface BoardUsageBucket {
+  start: string;
+  /** The last bucket ends at the request's end (now) and may be shorter. */
+  end: string;
+  /** Average boards reserved over the bucket: `board_seconds` / its length. */
+  reserved: number;
+  board_seconds: number;
+}
+
+/** One line of a board's history (`GET /admin/boards/{id}/history`, Cloud #185). */
+export interface BoardHistoryItem {
+  kind: "availability" | "session" | "build";
+  /** The action, the session's start, or the build's submit. */
+  at: string;
+  /** The admin, the session owner or the build owner. */
+  who: string | null;
+  action?: string | null;
+  reason?: string | null;
+  via?: string | null;
+  session_id?: string | null;
+  ended_at?: string | null;
+  end_reason?: string | null;
+  held_now?: boolean | null;
+  seconds?: number | null;
+  job_id?: string | null;
+  status?: string | null;
+  display_status?: string | null;
+  failed_stage?: string | null;
+  finished_at?: string | null;
+}
+
+/** One board's numbers over a range (`GET /admin/boards/{id}/summary`, Cloud #185). */
+export interface BoardSummary {
+  fpga_id: number;
+  start: string;
+  end: string;
+  board_seconds: number;
+  /** Share of the range the board was held by sessions, 0 to 1. */
+  reserved_fraction: number;
+  sessions: number;
+  builds: number;
+  failed_builds: number;
+  /** The latest offline/online action on the board, whenever it was. */
+  last_availability: BoardHistoryItem | null;
+}
+
+/** Boards reserved over time (`GET /admin/boards/usage`, Cloud #185). */
+export interface BoardUsage {
+  generated_at: string;
+  start: string;
+  end: string;
+  step_seconds: number;
+  /** Boards in service now (not per bucket). */
+  total_boards: number;
+  items: BoardUsageBucket[];
 }
 
 /**
@@ -490,6 +558,12 @@ function query(params: Record<string, string | number | undefined | null>): stri
 
 export const getAdminOverview = () => request<AdminOverview>("/admin/overview");
 export const getAdminBoards = () => request<{ items: AdminBoard[] }>("/admin/boards");
+export const getAdminBoardUsage = (f: { start: string; step: number }) =>
+  request<BoardUsage>(`/admin/boards/usage${query(f)}`);
+export const getAdminBoardHistory = (fpgaId: number, f: { kind?: string; cursor?: string | null }) =>
+  request<AdminPage<BoardHistoryItem>>(`/admin/boards/${fpgaId}/history${query({ limit: 25, ...f })}`);
+export const getAdminBoardSummary = (fpgaId: number, f: { start: string }) =>
+  request<BoardSummary>(`/admin/boards/${fpgaId}/summary${query(f)}`);
 export const getAdminBoardEvents = (fpgaId: number, cursor?: string | null) =>
   request<AdminPage<AdminBoardEvent>>(`/admin/boards/${fpgaId}/events${query({ limit: 20, cursor })}`);
 export const getAdminBuilds = (f: { status?: string; user?: string; fpga_id?: string; cursor?: string | null }) =>

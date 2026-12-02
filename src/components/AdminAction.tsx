@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { canConfirm, explainActionError, MAX_REASON, refreshAfterError, runAction, successMessage, type ActionSpec } from "../adminActions";
+import { canConfirm, explainActionError, MAX_REASON, refreshAfterError, runAction, successMessage, successTone, type ActionSpec } from "../adminActions";
 
 // ---- toast: one short message at the bottom of the page after an action ----
 
@@ -73,7 +73,7 @@ export function ActionDialogView({
           }}
         >
           <label className="modal-label" htmlFor={`${id}-r`}>
-            Reason {spec.reasonRequired ? <span className="req">(required)</span> : <span className="dim">(optional)</span>}
+            {spec.reasonLabel ?? "Reason"} {spec.reasonRequired ? <span className="req">(required)</span> : <span className="dim">(optional)</span>}
           </label>
           <textarea
             id={`${id}-r`}
@@ -99,7 +99,7 @@ export function ActionDialogView({
             <button type="button" className="btn btn-quiet" onClick={onClose} disabled={busy}>
               Keep as is
             </button>
-            <button type="submit" className="btn btn-danger-solid" disabled={!ok} aria-disabled={!ok}>
+            <button type="submit" className={`btn ${spec.restorative ? "btn-primary" : "btn-danger-solid"}`} disabled={!ok} aria-disabled={!ok}>
               {busy ? spec.working : spec.confirm}
             </button>
           </div>
@@ -137,7 +137,7 @@ export function ActionButton({ spec, onDone, small = true }: { spec: ActionSpec 
     try {
       const result = await runAction(frozen, reason);
       close();
-      toast({ text: successMessage(result), tone: (result.builds_not_cancelled?.length ?? 0) > 0 ? "warn" : "good" });
+      toast({ text: successMessage(result), tone: successTone(result) });
       onDone();
     } catch (err) {
       setError(explainActionError(err));
@@ -151,7 +151,7 @@ export function ActionButton({ spec, onDone, small = true }: { spec: ActionSpec 
   return (
     <>
       {spec ? (
-        <button type="button" className={`btn btn-danger ${small ? "btn-sm" : ""}`} onClick={() => setOpen(spec)}>
+        <button type="button" className={`btn ${spec.restorative ? "btn-quiet" : "btn-danger"} ${small ? "btn-sm" : ""}`} onClick={() => setOpen(spec)}>
           {spec.label}
         </button>
       ) : null}

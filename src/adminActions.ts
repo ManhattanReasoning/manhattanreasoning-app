@@ -25,6 +25,10 @@ export interface ActionSpec {
   path: string;
   /** Sent with the reason; end-session names the session the admin saw. */
   extra?: Record<string, string>;
+  /** What the text box is called, when not "Reason" (online/offline take a note). */
+  reasonLabel?: string;
+  /** An action that restores something (Bring online): drawn plain, not in the danger colour. */
+  restorative?: boolean;
 }
 
 const enc = encodeURIComponent;
@@ -61,6 +65,42 @@ export function resetBoardAction(b: AdminBoard): ActionSpec | null {
     working: "Resetting…",
     reasonRequired: false,
     path: `/admin/boards/${b.fpga_id}/reset`,
+  };
+}
+
+/**
+ * Take offline / Bring online, whichever applies; nothing on an API too old to say whether the
+ * board is online. Offline ends nothing by itself (Cloud `set_board_availability`): the board just
+ * stops being handed new builds.
+ */
+export function availabilityAction(b: AdminBoard): ActionSpec | null {
+  if (b.online === undefined) return null;
+  const name = boardName(b.fpga_id);
+  if (b.online) {
+    return {
+      label: "Take offline",
+      title: `Take ${name} offline?`,
+      consequence:
+        `${name} stops being given new builds, and its build slot isn't handed out, so there is one board fewer for builds. ` +
+        `Nothing running is ended: a session already on it runs until it's released, and the board's state and hardware are untouched. ` +
+        `Builds waiting for peripherals that only offline boards have are failed, and new builds asking for them are refused.`,
+      confirm: "Take offline",
+      working: "Taking offline…",
+      reasonRequired: false,
+      reasonLabel: "Note",
+      path: `/admin/boards/${b.fpga_id}/offline`,
+    };
+  }
+  return {
+    label: "Bring online",
+    title: `Bring ${name} back online?`,
+    consequence: `${name} goes back into the build rotation: new builds can be placed on it again.`,
+    confirm: "Bring online",
+    working: "Bringing online…",
+    reasonRequired: false,
+    restorative: true,
+    reasonLabel: "Note",
+    path: `/admin/boards/${b.fpga_id}/online`,
   };
 }
 
@@ -199,7 +239,20 @@ export function successMessage(r: ActionResult): string {
     }
     case "user:reactivated":
       return `${r.target} is active again.`;
+    case "board:offline":
+      return withAudit(r, `${boardName(r.target)} is offline: no new builds will be placed on it.`);
+    case "board:online":
+      return withAudit(r, `${boardName(r.target)} is back online.`);
     default:
       return "Done.";
   }
 }
+
+const withAudit = (r: ActionResult, text: string) =>
+  r.audit_logged === false
+    ? `${text} But the audit log couldn't be written, so this change and its note won't appear on the Activity page.`
+    : text;
+
+/** The toast's tone: amber when part of the action didn't go through or wasn't recorded. */
+export const successTone = (r: ActionResult): "good" | "warn" =>
+  (r.builds_not_cancelled?.length ?? 0) > 0 || r.audit_logged === false ? "warn" : "good";

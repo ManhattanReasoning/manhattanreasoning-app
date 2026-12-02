@@ -22,6 +22,8 @@ const ACTION_LABEL: Record<string, string> = {
   "build:cancelled": "Build cancelled",
   "user:suspended": "User suspended",
   "user:reactivated": "User reactivated",
+  "board:offline": "Board taken offline",
+  "board:online": "Board brought online",
 };
 
 /** The target as a link where there is a page for it. */
@@ -36,6 +38,22 @@ export function Target({ e }: { e: Entry }) {
 export function describeActivity(e: Entry): string {
   const base = ACTION_LABEL[e.action] ?? e.action.replace(/[:_]/g, " ");
   return e.action === "board_state" && (e.from_state || e.to_state) ? `${base}: ${e.from_state ?? "—"} → ${e.to_state ?? "—"}` : base;
+}
+
+/** One row: when, who (and from where), what, to what, and the reason or note given. */
+export function ActivityRow({ e }: { e: Entry }) {
+  return (
+    <tr>
+      <td>{formatWhen(e.at)}</td>
+      <td>
+        {e.actor ?? "—"} <span className="dim small">{e.actor_type}</span>
+        {e.via ? <span className="dim small"> · via {e.via}</span> : null}
+      </td>
+      <td>{describeActivity(e)}</td>
+      <td><Target e={e} /></td>
+      <td>{e.reason ?? "—"}</td>
+    </tr>
+  );
 }
 
 export function AdminActivity() {
@@ -68,21 +86,12 @@ export function AdminActivity() {
                   <th scope="col">Who</th>
                   <th scope="col">Action</th>
                   <th scope="col">Target</th>
-                  <th scope="col">Reason</th>
+                  <th scope="col">Reason / note</th>
                 </tr>
               </thead>
               <tbody>
                 {list.items.map((e, i) => (
-                  <tr key={`${e.at}-${i}`}>
-                    <td>{formatWhen(e.at)}</td>
-                    <td>
-                      {e.actor ?? "—"} <span className="dim small">{e.actor_type}</span>
-                      {e.via ? <span className="dim small"> · via {e.via}</span> : null}
-                    </td>
-                    <td>{describeActivity(e)}</td>
-                    <td><Target e={e} /></td>
-                    <td>{e.reason ?? "—"}</td>
-                  </tr>
+                  <ActivityRow key={`${e.at}-${i}`} e={e} />
                 ))}
               </tbody>
             </table>
