@@ -13,15 +13,27 @@ const DevSignIn = import.meta.env.DEV ? lazy(() => import("../dev/DevSignIn")) :
 export function Landing({ loginError, expired }: { loginError: string | null; expired: boolean }) {
   const location = useLocation();
   const returnTo = toReturnTo(`${location.pathname}${location.search}`);
+  const forCli = location.pathname === "/cli-login";
 
   return (
     <main className="landing">
       <div className="landing-card">
         <Logo withName />
-        <h1>Your builds, usage and membership.</h1>
-        <p className="lede">
-          Sign in with the GitHub account you use for <code>mrg login</code>.
-        </p>
+        {forCli ? (
+          <>
+            <h1>Sign in to finish <code>mrg login</code>.</h1>
+            <p className="lede">
+              Sign in with GitHub, then approve the command line on the next page.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1>Your builds, usage and membership.</h1>
+            <p className="lede">
+              Sign in with the GitHub account you use for <code>mrg login</code>.
+            </p>
+          </>
+        )}
 
         {loginError ? (
           <Notice tone="bad">
