@@ -209,6 +209,24 @@ export const getJob = (jobId: string) =>
 export const cancelJob = (jobId: string) =>
   request<void>(`/jobs/${encodeURIComponent(jobId)}`, { method: "DELETE" });
 
+/** A `mrg login` waiting for approval (`GET /auth/cli/requests/{id}`). */
+export interface CliLogin {
+  status: "pending" | "approved" | "denied";
+  /** The address that ran `mrg login`, as the API saw it. */
+  requested_ip: string;
+  /** This browser's address, as the API saw it. */
+  viewer_ip: string;
+  created_at: string;
+  expires_in: number;
+}
+
+export const getCliLogin = (id: string) =>
+  request<CliLogin>(`/auth/cli/requests/${encodeURIComponent(id)}`);
+
+/** Approve or cancel a `mrg login`. 404: expired or used; 409: already decided. */
+export const decideCliLogin = (id: string, decision: "approve" | "deny") =>
+  request<void>(`/auth/cli/requests/${encodeURIComponent(id)}/${decision}`, { method: "POST" });
+
 /** Where the browser goes to start GitHub sign-in; the API redirects back. */
 export function signInUrl(returnTo: string): string {
   return `${API_URL}/auth/github/login?return_to=${encodeURIComponent(returnTo)}`;

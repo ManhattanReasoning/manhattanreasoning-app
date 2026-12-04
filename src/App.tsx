@@ -4,6 +4,7 @@ import { Account } from "./components/Account";
 import { Loading, LoadError, Logo } from "./components/Bits";
 import { NavIcon } from "./components/NavIcon";
 import { BuildDetail } from "./pages/BuildDetail";
+import { CliLoginPage } from "./pages/CliLogin";
 import { Builds } from "./pages/Builds";
 import { Landing } from "./pages/Landing";
 import { Membership } from "./pages/Membership";
@@ -121,6 +122,7 @@ export function App({ loginError }: { loginError: string | null }) {
               <Route path="/builds" element={<Builds />} />
               <Route path="/builds/:jobId" element={<BuildDetail />} />
               <Route path="/membership" element={<Membership />} />
+              <Route path="/cli-login" element={<CliLoginPage />} />
               <Route path="/admin" element={<AdminOnly><AdminOverview /></AdminOnly>} />
               <Route path="/admin/boards" element={<AdminOnly><AdminBoards /></AdminOnly>} />
               <Route path="/admin/builds" element={<AdminOnly><AdminBuilds /></AdminOnly>} />
