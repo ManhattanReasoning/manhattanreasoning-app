@@ -2,14 +2,18 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getOverview, getUsage } from "../api";
 import { Empty, Loading, LoadError, Notice } from "../components/Bits";
+import { ReservedBoards } from "../components/ReservedBoards";
 import { RunCard } from "../components/RunCard";
 import { UsageMeter } from "../components/UsageMeter";
 import { isInFlight } from "../format";
 import { membershipAction, membershipSummary, membershipWarning } from "../membership";
+import { useSession } from "../session";
 import { listRefreshMs, useResource } from "../useResource";
 
 export function Overview() {
   const usage = useResource(getUsage);
+  const { state } = useSession();
+  const boardLimit = state.phase === "signedIn" ? state.profile.max_concurrent_boards : null;
   // The API returns at most 50 builds and has no status filter, so Live and History split them here.
   const overview = useResource(() => getOverview(50), "", { refreshMs: listRefreshMs });
   const [picked, setPicked] = useState<"live" | "history" | null>(null);
@@ -35,6 +39,8 @@ export function Overview() {
           </p>
         </Notice>
       ) : null}
+
+      <ReservedBoards limit={boardLimit} />
 
       <section aria-label="Builds" className="runs">
         {overview.data ? (
