@@ -227,6 +227,31 @@ export const getCliLogin = (id: string) =>
 export const decideCliLogin = (id: string, decision: "approve" | "deny") =>
   request<void>(`/auth/cli/requests/${encodeURIComponent(id)}/${decision}`, { method: "POST" });
 
+/**
+ * A board you hold now (`GET /sessions`). Never says which board: `fpga_id`
+ * is for admins only and the dashboard does not show it.
+ */
+export interface MySession {
+  session_id: string;
+  /** The build whose flash started this reservation. */
+  job_id: string | null;
+  /** When it ends unless used: the earlier of the idle and the hard deadline. */
+  expires_at: string;
+  created_at: string | null;
+  idle_expires_at: string | null;
+  max_expires_at: string | null;
+  state: string;
+  /** A run, reclock or reset on the board right now. */
+  current_job_id: string | null;
+  peripherals: string[];
+}
+
+export const listMySessions = () => request<MySession[]>("/sessions");
+
+/** End a reservation; the board is wiped and freed. 404: it already ended. */
+export const releaseSession = (sessionId: string) =>
+  request<unknown>(`/sessions/${encodeURIComponent(sessionId)}/release`, { method: "POST" });
+
 /** Where the browser goes to start GitHub sign-in; the API redirects back. */
 export function signInUrl(returnTo: string): string {
   return `${API_URL}/auth/github/login?return_to=${encodeURIComponent(returnTo)}`;
