@@ -13,6 +13,7 @@ import { AdminActivity } from "./pages/admin/AdminActivity";
 import { AdminBoards } from "./pages/admin/AdminBoards";
 import { AdminBuilds } from "./pages/admin/AdminBuilds";
 import { AdminOverview } from "./pages/admin/AdminOverview";
+import { AdminTraffic } from "./pages/admin/AdminTraffic";
 import { AdminUser } from "./pages/admin/AdminUser";
 import { AdminUsers } from "./pages/admin/AdminUsers";
 import { Projects } from "./pages/Projects";
@@ -60,6 +61,7 @@ function SideNav() {
       <NavLink to="/admin/builds" className="side-link"><NavIcon name="builds" />All builds</NavLink>
       <NavLink to="/admin/users" className="side-link"><NavIcon name="users" />Users</NavLink>
       <NavLink to="/admin/activity" className="side-link"><NavIcon name="activity" />Activity</NavLink>
+      <NavLink to="/admin/traffic" className="side-link"><NavIcon name="traffic" />Traffic</NavLink>
     </nav>
   ) : (
     <nav className="sidebar" aria-label="Dashboard">
@@ -129,6 +131,7 @@ export function App({ loginError }: { loginError: string | null }) {
               <Route path="/admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
               <Route path="/admin/users/:username" element={<AdminOnly><AdminUser /></AdminOnly>} />
               <Route path="/admin/activity" element={<AdminOnly><AdminActivity /></AdminOnly>} />
+              <Route path="/admin/traffic" element={<AdminOnly><AdminTraffic /></AdminOnly>} />
               <Route path="/admin/*" element={<AdminOnly><NoPage /></AdminOnly>} />
               <Route path="*" element={<NoPage />} />
             </Routes>
