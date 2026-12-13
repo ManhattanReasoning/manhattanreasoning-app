@@ -525,6 +525,12 @@ select {
 .seg-bad { background: var(--red); }
 .seg-plain { background: #CBD5E1; }
 .seg-live { background: var(--accent); }
+/* Traffic page: one series. Today (still counting) is lighter; a Cloudflare estimate is hatched. */
+.seg-traffic { background: var(--accent); }
+.seg-today { background: #93B4F5; }
+.seg-est { background: repeating-linear-gradient(135deg, #93B4F5 0 3px, #DBE6FD 3px 6px); }
+.traffic-chart { gap: 2px; }
+.traffic-chart .seg { border-radius: 4px 4px 0 0; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 4px; }
 @media (max-width: 760px) { .two-col { grid-template-columns: 1fr; } .facts { grid-template-columns: 1fr; } }

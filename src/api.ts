@@ -593,6 +593,45 @@ export interface BoardUsage {
   items: BoardUsageBucket[];
 }
 
+/** One day's numbers for the site and the docs together, or for one host (`GET /admin/traffic`). */
+export interface TrafficCounts {
+  /** Distinct people that day (Umami); null before Umami counted, or while it is down. */
+  visitors: number | null;
+  /** Cloudflare Web Analytics; null while Cloudflare is down. */
+  visits: number | null;
+  views: number | null;
+}
+
+/** A New York day. */
+export interface TrafficDay {
+  day: string;
+  /** Today: counted so far. */
+  partial: boolean;
+  /** Cloudflare answered with a sample: visits and page views are estimates. */
+  estimate: boolean;
+  /** The sites with `in_totals`; a person on both counts once. */
+  total: TrafficCounts;
+  /** By host. */
+  sites: Record<string, TrafficCounts>;
+}
+
+export interface TrafficSource {
+  status: "ok" | "unavailable" | "not_configured";
+  /** Umami: the first day it counted. */
+  since?: string | null;
+}
+
+/** Site traffic, the daily email's numbers (`GET /admin/traffic`). */
+export interface AdminTraffic {
+  generated_at: string;
+  timezone: string;
+  sites: { host: string; label: string; in_totals: boolean }[];
+  /** The last 30 days and today, oldest first. */
+  days: TrafficDay[];
+  cloudflare: TrafficSource;
+  umami: TrafficSource;
+}
+
 /**
  * Run an admin action. Sent like the admin reads, with the session cookie; the browser adds the
  * dashboard's Origin, which the API requires on a cookie-signed POST (403 `origin_not_allowed`
@@ -613,7 +652,8 @@ function query(params: Record<string, string | number | undefined | null>): stri
 }
 
 export const getAdminOverview = () => request<AdminOverview>("/admin/overview");
-export const getAdminBoards = () => request<{ items: AdminBoard[] }>("/admin/boards");
+export const getAdminTraffic = () => request<AdminTraffic>("/admin/traffic");
+export const getAdminBoards = () =>request<{ items: AdminBoard[] }>("/admin/boards");
 export const getAdminBoardUsage = (f: { start: string; step: number }) =>
   request<BoardUsage>(`/admin/boards/usage${query(f)}`);
 export const getAdminBoardHistory = (fpgaId: number, f: { kind?: string; cursor?: string | null }) =>

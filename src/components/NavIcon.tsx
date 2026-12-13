@@ -1,4 +1,4 @@
-import { Activity, Box, CreditCard, Cpu, Folder, LayoutGrid, Lock, Users, type LucideIcon } from "lucide-react";
+import { Activity, Box, CreditCard, Cpu, Folder, LayoutGrid, Lock, TrendingUp, Users, type LucideIcon } from "lucide-react";
 
 /**
  * Sidebar icons from Lucide (ISC licence), drawn with the same 1.8 stroke as the notification bell.
@@ -13,6 +13,7 @@ const ICONS: Record<string, LucideIcon> = {
   boards: Cpu,
   users: Users,
   activity: Activity,
+  traffic: TrendingUp,
 };
 
 export type NavIconName = keyof typeof ICONS;
