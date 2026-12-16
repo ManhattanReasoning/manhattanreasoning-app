@@ -1,10 +1,11 @@
 // The boards you hold right now, on Overview: what `mrg status` shows, with a
-// Release button. Shown only while you hold something. Never says which
+// Release button and a Share control. Shown only while you hold something. Never says which
 // physical board: the API keeps that for admins.
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ApiError, listMySessions, releaseSession, type MySession } from "../api";
 import { formatSeconds } from "../format";
+import { ShareControl } from "./ShareControl";
 import { useResource } from "../useResource";
 
 const REFRESH_MS = 15_000;
@@ -135,6 +136,7 @@ export function ReservedBoardsView({
                   ) : null}
                 </p>
               ) : null}
+              <ShareControl sessionId={s.session_id} />
             </div>
             <ReleaseButton sessionId={s.session_id} onDone={onChanged} />
           </li>

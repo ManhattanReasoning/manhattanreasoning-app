@@ -640,3 +640,38 @@ select {
 .usage-owner-val { font-variant-numeric: tabular-nums; font-weight: 600; }
 .usage-owners li.dim .usage-owner-val { font-weight: 400; }
 .usage-who { font-size: 12.5px; color: var(--ink-2); }
+
+/* ---------------- share control (Overview) ---------------- */
+.share { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; font-size: 13px; }
+.share:not(.share-on) { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px; }
+.share-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.share-url {
+  flex: 1 1 260px; min-width: 0; font: inherit; font-family: var(--mono); font-size: 12px;
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--line-soft); color: var(--ink);
+}
+.reserved-row > div:first-child { flex: 1 1 420px; min-width: 0; }
+
+/* ---------------- public play page ---------------- */
+.play-page { min-height: 100vh; background: var(--code-bg); color: var(--code-ink); display: flex; flex-direction: column; }
+.play-top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--code-line); }
+.play-top .logo-img { filter: invert(1); }
+.play-title { font-size: 14px; font-weight: 600; }
+.play-mode { font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid #33405a; color: var(--code-ink); }
+.play-mode-play { border-color: var(--span2); color: #7fe0cf; }
+.play-main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 16px; gap: 10px; }
+.play-frame { position: relative; width: 100%; max-width: 800px; aspect-ratio: 4 / 3; background: #000; outline: 1px solid var(--code-line); }
+.play-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: manipulation; }
+.play-canvas:focus { outline: 2px solid var(--span2); outline-offset: 2px; }
+.play-frame-dim .play-canvas { opacity: 0.35; }
+.play-overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 16px; text-align: center;
+}
+.play-overlay-title { font-size: 16px; font-weight: 600; color: #fff; }
+.play-overlay-detail { font-size: 13px; color: var(--code-dim); max-width: 40ch; }
+.play-meta { display: flex; gap: 16px; font-size: 13px; color: var(--code-dim); font-variant-numeric: tabular-nums; min-height: 1.5em; }
+.play-hint { font-size: 13px; color: var(--code-ink); }
+.play-page { overflow-x: hidden; }
+.play-top { flex-wrap: wrap; }
+.play-main { min-width: 0; width: 100%; }
+.play-frame { min-width: 0; }
