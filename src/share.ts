@@ -27,7 +27,7 @@ export const shareRefreshMs = (s: ShareState | undefined): number =>
 const SHARE_ERRORS: Record<string, string> = {
   stream_busy:
     "Your own live viewer is using the picture. Close it (stop `mrg run --view`), then share.",
-  no_framebuffer: "This design has no framebuffer to share.",
+  no_channels: "This design has nothing to share: no picture or keyboard was found on it.",
   board_unavailable: "The board is not answering right now. Try again in a moment.",
   session_not_found: "This session has ended.",
   share_not_found: "This session is not shared any more.",
@@ -54,3 +54,6 @@ export async function copyText(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Can viewers be let in to play? Only if the link has an input channel (phase 1: `keys`). */
+export const canPlay = (link: ShareLink): boolean => link.channels.some((c) => c.type === "keys");

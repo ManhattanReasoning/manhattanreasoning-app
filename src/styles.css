@@ -659,10 +659,12 @@ select {
 .play-mode { font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid #33405a; color: var(--code-ink); }
 .play-mode-play { border-color: var(--span2); color: #7fe0cf; }
 .play-main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 16px; gap: 10px; }
-.play-frame { position: relative; width: 100%; max-width: 800px; aspect-ratio: 4 / 3; background: #000; outline: 1px solid var(--code-line); }
+.play-stage { position: relative; width: 100%; max-width: 800px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.play-stage-empty { aspect-ratio: 4 / 3; background: #000; outline: 1px solid var(--code-line); }
+.play-frame { width: 100%; background: #000; outline: 1px solid var(--code-line); }
 .play-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: manipulation; }
 .play-canvas:focus { outline: 2px solid var(--span2); outline-offset: 2px; }
-.play-frame-dim .play-canvas { opacity: 0.35; }
+.play-stage-dim > :not(.play-overlay) { opacity: 0.35; }
 .play-overlay {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 8px; padding: 16px; text-align: center;
@@ -675,3 +677,9 @@ select {
 .play-top { flex-wrap: wrap; }
 .play-main { min-width: 0; width: 100%; }
 .play-frame { min-width: 0; }
+.play-keys {
+  width: 100%; padding: 28px 16px; text-align: center; font-size: 14px; color: var(--code-ink);
+  border: 1px dashed #33405a; border-radius: var(--radius); cursor: pointer;
+}
+.play-keys:focus { outline: 2px solid var(--span2); outline-offset: 2px; }
+.play-note { font-size: 12px; color: var(--code-dim); }

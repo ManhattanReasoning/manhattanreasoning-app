@@ -3,7 +3,7 @@
 // Hidden when the API has no share routes.
 import { useRef, useState, type ReactNode, type Ref } from "react";
 import { createShare, revokeShare, setShareMode, type ShareLink, type ShareMode } from "../api";
-import { copyText, loadShare, shareErrorMessage, shareRefreshMs, viewersLine, type ShareState } from "../share";
+import { canPlay, copyText, loadShare, shareErrorMessage, shareRefreshMs, viewersLine, type ShareState } from "../share";
 import { useResource } from "../useResource";
 
 export interface ShareActions {
@@ -98,7 +98,8 @@ function SharedView({
               role="radio"
               aria-checked={link.mode === m}
               className={"seg-btn" + (link.mode === m ? " seg-btn-on" : "")}
-              disabled={busy || link.mode === m}
+              disabled={busy || link.mode === m || (m === "play" && !canPlay(link))}
+              title={m === "play" && !canPlay(link) ? "This design has no keyboard to play with." : undefined}
               onClick={() => actions.onMode(m)}
             >
               {m === "watch" ? "Watch only" : "Anyone can play"}

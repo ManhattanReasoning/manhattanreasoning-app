@@ -5,7 +5,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_URL, ApiError, createShare, getShare, revokeShare, setShareMode, type ShareLink } from "./api";
 import { ShareControlView, type ShareActions } from "./components/ShareControl";
-import { loadShare, shareErrorMessage, shareRefreshMs, viewersLine } from "./share";
+import { canPlay, loadShare, shareErrorMessage, shareRefreshMs, viewersLine } from "./share";
 
 const SID = "3f9c2a71-0000-4000-8000-000000000001";
 
@@ -13,6 +13,10 @@ const LINK: ShareLink = {
   url: "https://app.example.test/#/play/AAAAAAAAAAAAAAAAAAAAAA",
   token: "AAAAAAAAAAAAAAAAAAAAAA",
   mode: "watch",
+  channels: [
+    { id: 0, type: "framebuffer", sharing: "broadcast", width: 160, height: 120, format: "rgb332", page_bytes: 1024, pages: 19 },
+    { id: 1, type: "keys", sharing: "broadcast" },
+  ],
   created_at: "2026-12-16T18:00:00Z",
   ends_at: "2026-12-16T20:00:00Z",
   viewers: 2,
@@ -107,7 +111,7 @@ describe("loading a session's link", () => {
 describe("share errors", () => {
   it.each([
     ["stream_busy", 409, /Close it/],
-    ["no_framebuffer", 422, /no framebuffer/],
+    ["no_channels", 422, /nothing to share/],
     ["board_unavailable", 503, /not answering/],
     ["session_not_found", 404, /ended/],
   ])("%s reads plainly", (code, status, re) => {
@@ -166,6 +170,12 @@ describe("share control", () => {
     const html = view({ error: "The board is not answering right now.", copied: "no" });
     expect(html).toContain('role="alert"');
     expect(html).toContain("Select the link and copy it.");
+  });
+
+  it("can't switch to play when the design has no keyboard", () => {
+    const html = view({ share: { ...LINK, channels: [LINK.channels[0]] } });
+    expect(html).toMatch(/disabled=""[^>]*title="This design has no keyboard to play with\."[^>]*>Anyone can play/);
+    expect(canPlay(LINK)).toBe(true);
   });
 
   it("counts one viewer", () => {

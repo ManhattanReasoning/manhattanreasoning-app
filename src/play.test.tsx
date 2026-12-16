@@ -1,12 +1,15 @@
-// The public play page: the share stream's frame decoder, the connection's
-// state machine on each close code, and what the page says in each state.
+// The public play page: the share stream's frame decoder, the channel list,
+// the connection's state machine on each close code, the panels the page is
+// assembled from, and what it says in each state.
 // Wire format and close codes follow the share-link contract; tokens are made up.
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
+import { NO_CHANNELS, parseChannels, splitMessage } from "./play/channels";
 import {
   CLOSE,
   closeOutcome,
+  FramebufferOutput,
   INITIAL_STATE,
   PlayClient,
   retryDelay,
@@ -16,7 +19,8 @@ import {
   type SocketLike,
 } from "./play/client";
 import { decodeFrame, Framebuffer, FrameError, keyCode, RGB332_TO_RGBA, toRgba } from "./play/frames";
-import { phaseText, playHint, PlayView } from "./pages/Play";
+import { planPanels } from "./play/panels";
+import { phaseText, playHint, PlayView, unknownNote } from "./pages/Play";
 
 const G = { width: 4, height: 3, page_bytes: 5 };
 
@@ -133,7 +137,51 @@ describe("frame decoder", () => {
   });
 });
 
+// ── the channel list ────────────────────────────────────────────────────────
+
+const FB_CH = { id: 0, type: "framebuffer", sharing: "broadcast", width: 4, height: 3, format: "rgb332", page_bytes: 5, pages: 3 };
+const KEYS_CH = { id: 1, type: "keys", sharing: "broadcast" };
+const TEXT_CH = { id: 2, type: "text", sharing: "turns" };
+
+describe("channel list", () => {
+  it("keeps the framebuffer and keys channels, in order", () => {
+    const list = parseChannels([FB_CH, KEYS_CH]);
+    expect(list.known.map((c) => c.type)).toEqual(["framebuffer", "keys"]);
+    expect(list.known[0]).toMatchObject({ id: 0, width: 4, height: 3, page_bytes: 5, pages: 3 });
+    expect(list.unknown).toEqual([]);
+  });
+
+  it("sets aside types it doesn't know, and pictures it can't paint", () => {
+    const list = parseChannels([FB_CH, TEXT_CH, { ...FB_CH, id: 3, format: "rgb565" }, { id: 4, type: "registers", names: ["x"] }]);
+    expect(list.known.map((c) => c.id)).toEqual([0]);
+    expect(list.unknown).toEqual([
+      { id: 2, type: "text" },
+      { id: 3, type: "framebuffer" },
+      { id: 4, type: "registers" },
+    ]);
+  });
+
+  it("drops entries without a usable id, and repeated ids", () => {
+    const list = parseChannels([{ type: "keys" }, { id: 255, type: "keys" }, { id: 1.5, type: "keys" }, null, KEYS_CH, { ...KEYS_CH }]);
+    expect(list.known).toEqual([{ id: 1, type: "keys", sharing: "broadcast" }]);
+    expect(parseChannels(undefined)).toEqual(NO_CHANNELS);
+  });
+
+  it("splits a binary message into channel id and payload", () => {
+    expect(splitMessage(new Uint8Array([7, 1, 2]))).toEqual({ channel: 7, payload: new Uint8Array([1, 2]) });
+    expect(splitMessage(new Uint8Array([]))).toBeNull();
+  });
+});
+
 // ── the connection ──────────────────────────────────────────────────────────
+
+/** A binary message: channel id, then the payload. */
+const on = (channel: number, payload: Uint8Array) => {
+  const out = new Uint8Array(1 + payload.length);
+  out[0] = channel;
+  out.set(payload, 1);
+  return out;
+};
 
 class FakeSocket implements SocketLike {
   binaryType = "blob";
@@ -171,17 +219,13 @@ class FakeSocket implements SocketLike {
 const INFO = {
   status: "live",
   mode: "watch",
-  width: 4,
-  height: 3,
-  format: "rgb332",
-  page_bytes: 5,
-  pages: 3,
+  channels: [FB_CH, KEYS_CH],
   ends_at: "2026-12-16T20:00:00Z",
   viewers: 3,
   max_viewers: 50,
 };
 
-const HELLO = { type: "hello", mode: "watch", width: 4, height: 3, page_bytes: 5, pages: 3, ends_at: INFO.ends_at, viewers: 4 };
+const HELLO = { type: "hello", mode: "watch", channels: [FB_CH, KEYS_CH], ends_at: INFO.ends_at, viewers: 4 };
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -191,8 +235,6 @@ function harness(answers: (Response | Error)[] = [json(200, INFO)]) {
   const sockets: FakeSocket[] = [];
   const timers: { fn: () => void; ms: number; cancelled: boolean }[] = [];
   const fetched: { url: string; init?: RequestInit }[] = [];
-  const states: PlayState[] = [];
-  let frames = 0;
   let clock = 1_000_000;
   const queue = [...answers];
   const deps: PlayDeps = {
@@ -218,16 +260,12 @@ function harness(answers: (Response | Error)[] = [json(200, INFO)]) {
     },
     now: () => clock,
   };
-  const client = new PlayClient("tok_abc-123", deps, (s) => states.push(s), () => frames++);
+  const client = new PlayClient("tok_abc-123", deps, () => {});
   return {
     client,
     sockets,
     fetched,
-    states,
     timers,
-    get frames() {
-      return frames;
-    },
     get socket() {
       return sockets[sockets.length - 1];
     },
@@ -247,14 +285,16 @@ function harness(answers: (Response | Error)[] = [json(200, INFO)]) {
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-async function connected(answers?: (Response | Error)[]) {
+async function connected(answers?: (Response | Error)[], hello: object = HELLO) {
   const h = harness(answers);
   h.client.start();
   await settle();
   h.socket.open();
-  h.socket.text(HELLO);
+  h.socket.text(hello);
   return h;
 }
+
+const picture = (c: PlayClient, id = 0) => (c.output(id) as FramebufferOutput).framebuffer;
 
 describe("play connection", () => {
   it("asks about the link without credentials, then opens the stream", async () => {
@@ -267,23 +307,56 @@ describe("play connection", () => {
     expect(h.socket.url).toBe("wss://api.example.test/play/tok_abc-123/stream");
     expect(h.socket.binaryType).toBe("arraybuffer");
     expect(h.client.state).toMatchObject({ phase: "connecting", viewers: 3, maxViewers: 50, mode: "watch" });
+    expect(h.client.state.channels.known.map((c) => c.type)).toEqual(["framebuffer", "keys"]);
   });
 
-  it("goes live on hello and paints frames", async () => {
+  it("goes live on hello and builds the picture from its channel's messages", async () => {
     const h = await connected();
     expect(h.client.state).toMatchObject({ phase: "live", viewers: 4, endsAt: INFO.ends_at });
-    expect(h.client.state.geometry).toEqual({ width: 4, height: 3, page_bytes: 5 });
-    h.socket.binary(full(1, range(12)));
-    h.socket.binary(pages(2, [[0, [9, 9, 9, 9, 9]]]));
-    expect(h.frames).toBe(2);
-    expect([...h.client.framebuffer!.pixels.subarray(0, 6)]).toEqual([9, 9, 9, 9, 9, 5]);
+    let changes = 0;
+    h.client.subscribe(0, () => changes++);
+    h.socket.binary(on(0, full(1, range(12))));
+    h.socket.binary(on(0, pages(2, [[0, [9, 9, 9, 9, 9]]])));
+    expect(changes).toBe(2);
+    expect([...picture(h.client).pixels.subarray(0, 6)]).toEqual([9, 9, 9, 9, 9, 5]);
+  });
+
+  it("ignores messages for unknown and input-only channels", async () => {
+    const h = await connected(undefined, { ...HELLO, channels: [FB_CH, KEYS_CH, TEXT_CH] });
+    expect(h.client.state.channels.unknown).toEqual([{ id: 2, type: "text" }]);
+    const seen: number[] = [];
+    for (const id of [0, 1, 2, 9]) h.client.subscribe(id, () => seen.push(id));
+    h.socket.binary(on(2, new Uint8Array([104, 105])));
+    h.socket.binary(on(1, full(1, range(12))));
+    h.socket.binary(on(9, full(1, range(12))));
+    h.socket.text({ type: "text", channel: 2, data: "hi" }); // a newer message type
+    expect(seen).toEqual([]);
+    expect(h.client.output(1)).toBeUndefined();
+    expect(h.client.state.phase).toBe("live");
   });
 
   it("drops a malformed frame and carries on", async () => {
     const h = await connected();
-    h.socket.binary(new Uint8Array([1, 2]));
-    expect(h.frames).toBe(0);
+    let changes = 0;
+    h.client.subscribe(0, () => changes++);
+    h.socket.binary(on(0, new Uint8Array([1, 2])));
+    h.socket.binary(new Uint8Array([]));
+    expect(changes).toBe(0);
     expect(h.client.state.phase).toBe("live");
+  });
+
+  it("keeps the picture across a reconnect when the channel is unchanged", async () => {
+    const h = await connected();
+    h.socket.binary(on(0, full(1, range(12))));
+    const before = picture(h.client);
+    h.socket.serverClose(CLOSE.UNAVAILABLE);
+    await h.fire();
+    h.socket.open();
+    h.socket.text(HELLO);
+    expect(picture(h.client)).toBe(before);
+    h.socket.text({ ...HELLO, channels: [{ ...FB_CH, width: 8, height: 6 }] });
+    expect(picture(h.client)).not.toBe(before);
+    expect(picture(h.client).pixels.length).toBe(48);
   });
 
   it("follows viewer counts and mode changes", async () => {
@@ -322,6 +395,13 @@ describe("play connection", () => {
     expect(h.client.state).toMatchObject({ phase: "live", retry: null });
   });
 
+  it("close 4430 (too many joins from this network) waits a minute", async () => {
+    const h = await connected();
+    h.socket.serverClose(CLOSE.RATE_LIMITED);
+    expect(h.client.state.retry).toEqual({ reason: "rate_limited", at: 1_000_000 + 60_000 });
+    expect(h.pending().map((t) => t.ms)).toEqual([60_000]);
+  });
+
   it("backs off when the board stays unavailable, and resets once live", async () => {
     const h = await connected();
     h.socket.serverClose(CLOSE.UNAVAILABLE);
@@ -346,7 +426,7 @@ describe("play connection", () => {
   });
 
   it("a revoke while retrying is noticed on the next attempt", async () => {
-    const h = await connected([json(200, INFO), json(410, { detail: { error: "share_ended", reason: "revoked" } })]);
+    const h = await connected([json(200, INFO), json(410, { detail: { error: "share_ended", reason: "revoked", message: "x" } })]);
     h.socket.serverClose(CLOSE.UNAVAILABLE);
     await h.fire();
     expect(h.client.state.phase).toBe("revoked");
@@ -357,7 +437,6 @@ describe("play connection", () => {
     [json(404, { detail: { error: "share_not_found" } }), "not_found"],
     [json(410, { detail: { error: "share_ended", reason: "ended" } }), "ended"],
     [json(410, { detail: { error: "share_ended", reason: "revoked" } }), "revoked"],
-    [json(410, { error: "share_ended", reason: "revoked" }), "revoked"],
     [json(410, {}), "ended"],
   ])("GET /play answer %#: %s, and no stream is opened", async (resp, phase) => {
     const h = harness([resp]);
@@ -368,13 +447,15 @@ describe("play connection", () => {
     expect(h.pending()).toHaveLength(0);
   });
 
-  it("retries when the API is down or unreachable", async () => {
-    const h = harness([json(503, {}), new TypeError("offline")]);
+  it("retries when the API is down, unreachable or rate-limiting", async () => {
+    const h = harness([json(503, { detail: { error: "board_unavailable" } }), new TypeError("offline"), json(429, { detail: { error: "rate_limited" } })]);
     h.client.start();
     await settle();
     expect(h.client.state.retry?.reason).toBe("unavailable");
     await h.fire();
     expect(h.client.state.retry?.reason).toBe("lost");
+    await h.fire();
+    expect(h.client.state.retry?.reason).toBe("rate_limited");
   });
 
   it("try again now restarts from a full link", async () => {
@@ -385,8 +466,8 @@ describe("play connection", () => {
     expect(h.sockets).toHaveLength(2);
   });
 
-  it("sends keys only in play mode, without auto-repeat", async () => {
-    const h = await connected();
+  it("sends keys as input on the keys channel, only in play mode, without auto-repeat", async () => {
+    const h = await connected(undefined, { ...HELLO, channels: [FB_CH, { id: 7, type: "keys" }] });
     expect(h.client.key(0x11, true)).toBe(false);
     h.client.key(0x11, false);
     expect(h.socket.sent).toEqual([]);
@@ -396,22 +477,28 @@ describe("play connection", () => {
     h.client.key(0x11, false);
     h.client.key(0x11, false);
     expect(h.socket.sent).toEqual([
-      { type: "key", key: 0x11, down: true },
-      { type: "key", key: 0x11, down: false },
+      { type: "input", channel: 7, key: 0x11, down: true },
+      { type: "input", channel: 7, key: 0x11, down: false },
     ]);
   });
 
-  it("releases every held key when focus is lost", async () => {
+  it("sends no keys on a link without a keys channel", async () => {
+    const h = await connected(undefined, { ...HELLO, mode: "play", channels: [FB_CH] });
+    expect(h.client.key(0x11, true)).toBe(false);
+    h.client.releaseAll();
+    expect(h.socket.sent).toEqual([]);
+  });
+
+  it("releases every held key in one release_all when focus is lost", async () => {
     const h = await connected();
     h.socket.text({ type: "mode", mode: "play" });
     h.client.key(0x13, true);
     h.client.key(0x66, true);
     h.client.releaseAll();
-    expect(h.socket.sent.slice(2)).toEqual([
-      { type: "key", key: 0x13, down: false },
-      { type: "key", key: 0x66, down: false },
-    ]);
+    expect(h.socket.sent.slice(2)).toEqual([{ type: "release_all", channel: 1 }]);
     expect(h.client.heldKeys.size).toBe(0);
+    h.client.releaseAll(); // nothing held: nothing sent
+    expect(h.socket.sent).toHaveLength(3);
   });
 
   it("forgets held keys when play is switched off (the server releases them)", async () => {
@@ -436,7 +523,7 @@ describe("play connection", () => {
     h.client.key(0x61, true);
     const s = h.socket;
     h.client.stop();
-    expect(s.sent[s.sent.length - 1]).toEqual({ type: "key", key: 0x61, down: false });
+    expect(s.sent[s.sent.length - 1]).toEqual({ type: "release_all", channel: 1 });
     expect(s.closedWith).toBe(1000);
     expect(h.pending()).toHaveLength(0);
   });
@@ -446,11 +533,48 @@ describe("play connection", () => {
   });
 });
 
-// ── what the page says ──────────────────────────────────────────────────────
+// ── the panels and the page ─────────────────────────────────────────────────
 
 const st = (over: Partial<PlayState>): PlayState => ({ ...INITIAL_STATE, ...over });
+const kinds = (plan: ReturnType<typeof planPanels>) => plan.panels.map((p) => `${p.channel.type}:${p.keys ? "keys" : "-"}`);
+
+describe("panels from the channel list", () => {
+  it("a picture with keys: one canvas, which takes the keyboard in play mode", () => {
+    const list = parseChannels([FB_CH, KEYS_CH]);
+    expect(kinds(planPanels(list, "play"))).toEqual(["framebuffer:keys"]);
+    expect(planPanels(list, "play").playable).toBe(true);
+    expect(kinds(planPanels(list, "watch"))).toEqual(["framebuffer:-"]);
+    expect(planPanels(list, "watch").playable).toBe(false);
+  });
+
+  it("a picture without keys can't be played", () => {
+    const plan = planPanels(parseChannels([FB_CH]), "play");
+    expect(kinds(plan)).toEqual(["framebuffer:-"]);
+    expect(plan.playable).toBe(false);
+  });
+
+  it("keys without a picture get their own pad", () => {
+    expect(kinds(planPanels(parseChannels([KEYS_CH]), "play"))).toEqual(["keys:keys"]);
+  });
+
+  it("only the first picture takes the keyboard", () => {
+    const plan = planPanels(parseChannels([FB_CH, { ...FB_CH, id: 5 }, KEYS_CH]), "play");
+    expect(kinds(plan)).toEqual(["framebuffer:keys", "framebuffer:-"]);
+  });
+
+  it("lists channels it can't show, and says so", () => {
+    const plan = planPanels(parseChannels([FB_CH, TEXT_CH]), "watch");
+    expect(plan.unknown).toEqual([{ id: 2, type: "text" }]);
+    expect(unknownNote(plan)).toBe("This link has a channel this page can't show yet.");
+    expect(unknownNote(planPanels(parseChannels([TEXT_CH, { id: 3, type: "registers" }]), "watch"))).toMatch(/2 channels/);
+    expect(unknownNote(planPanels(parseChannels([FB_CH]), "watch"))).toBeNull();
+  });
+});
 
 describe("play page", () => {
+  const playable = planPanels(parseChannels([FB_CH, KEYS_CH]), "play");
+  const watching = planPanels(parseChannels([FB_CH, KEYS_CH]), "watch");
+
   it("says something for every state but live", () => {
     for (const phase of ["connecting", "ended", "revoked", "full", "not_found", "forbidden", "error", "retrying"] as const) {
       expect(phaseText(st({ phase }), 0)?.title).toBeTruthy();
@@ -461,26 +585,58 @@ describe("play page", () => {
   it("counts down to the next attempt", () => {
     const s = st({ phase: "retrying", retry: { reason: "unavailable", at: 5000 } });
     expect(phaseText(s, 1000)).toEqual({ title: "The board is not answering right now.", detail: "Trying again in 4s." });
+    expect(phaseText(st({ phase: "retrying", retry: { reason: "rate_limited", at: 60_000 } }), 0)?.title).toMatch(/your network/);
   });
 
   it("tells players to click the picture", () => {
-    expect(playHint(st({ phase: "live", mode: "play" }), false)).toBe("Click the picture to play.");
-    expect(playHint(st({ phase: "live", mode: "play" }), true)).toMatch(/your keys go to the game/);
-    expect(playHint(st({ phase: "live", mode: "watch" }), false)).toBe("Watch only.");
+    const live = st({ phase: "live", mode: "play", channels: parseChannels([FB_CH, KEYS_CH]) });
+    expect(playHint(live, playable, false)).toBe("Click the picture to play.");
+    expect(playHint(live, playable, true)).toMatch(/your keys go to the game/);
+    expect(playHint({ ...live, mode: "watch" }, watching, false)).toBe("Watch only.");
+    // nothing to say about playing on a link with no keyboard
+    expect(playHint(st({ phase: "live", channels: parseChannels([FB_CH]) }), planPanels(parseChannels([FB_CH]), "watch"), false)).toBeNull();
   });
 
-  it("renders the viewer count, the mode and a retry button", () => {
-    const render = (s: PlayState) =>
-      renderToString(
-        <MemoryRouter>
-          <PlayView state={s} now={0} focused={false} canvas={<canvas />} onRetry={() => {}} />
-        </MemoryRouter>,
-      );
-    const live = render(st({ phase: "live", mode: "play", viewers: 3, geometry: { width: 160, height: 120, page_bytes: 1024 } }));
-    expect(live).toContain("3 viewers");
-    expect(live).toContain("Anyone can play");
-    expect(live).toContain("aspect-ratio:160 / 120");
-    expect(live).not.toContain("Try again now");
+  const render = (s: PlayState, plan = planPanels(s.channels, s.mode)) =>
+    renderToString(
+      <MemoryRouter>
+        <PlayView
+          state={s}
+          plan={plan}
+          now={0}
+          focused={false}
+          panels={plan.panels.map(({ channel, Component, keys }) => (
+            <Component key={channel.id} channel={channel} client={null} state={s} keys={keys} onFocusChange={() => {}} />
+          ))}
+          onRetry={() => {}}
+        />
+      </MemoryRouter>,
+    );
+
+  it("renders a canvas per picture, the viewer count and the mode", () => {
+    const html = render(st({ phase: "live", mode: "play", viewers: 3, channels: parseChannels([{ ...FB_CH, width: 160, height: 120 }, KEYS_CH]) }));
+    expect(html.match(/<canvas/g)).toHaveLength(1);
+    expect(html).toContain('width="160"');
+    expect(html).toContain("aspect-ratio:160 / 120");
+    expect(html).toContain('tabindex="0"');
+    expect(html).toContain("3 viewers");
+    expect(html).toContain("Anyone can play");
+    expect(html).not.toContain("Try again now");
+  });
+
+  it("does not capture keys while watching", () => {
+    const html = render(st({ phase: "live", mode: "watch", channels: parseChannels([FB_CH, KEYS_CH]) }));
+    expect(html).toContain('tabindex="-1"');
+    expect(html).toContain("Watching");
+  });
+
+  it("shows the note for a channel it can't show, next to what it can", () => {
+    const html = render(st({ phase: "live", channels: parseChannels([FB_CH, TEXT_CH]) }));
+    expect(html).toContain("<canvas");
+    expect(html).toContain("can&#x27;t show yet");
+  });
+
+  it("offers a retry button only where it helps", () => {
     expect(render(st({ phase: "full" }))).toContain("Try again now");
     expect(render(st({ phase: "ended" }))).not.toContain("Try again now");
   });
