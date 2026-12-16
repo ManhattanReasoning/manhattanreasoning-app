@@ -285,7 +285,7 @@ const jsonBody = (body: object): RequestInit => ({
 
 /**
  * Share a live session. 201 new, or 200 with the existing link (its mode unchanged).
- * 409 `stream_busy`: the owner's own viewer holds the stream; 422 `no_channels` (nothing to share);
+ * 422 `no_channels` (nothing to share);
  * 503 `board_unavailable`; 404 `session_not_found`.
  */
 export const createShare = (sessionId: string, mode: ShareMode = "watch") =>

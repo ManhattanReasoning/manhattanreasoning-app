@@ -25,8 +25,6 @@ export const shareRefreshMs = (s: ShareState | undefined): number =>
   s && typeof s === "object" ? 15_000 : 0;
 
 const SHARE_ERRORS: Record<string, string> = {
-  stream_busy:
-    "Your own live viewer is using the picture. Close it (stop `mrg run --view`), then share.",
   no_channels: "This design has nothing to share: no picture or keyboard was found on it.",
   board_unavailable: "The board is not answering right now. Try again in a moment.",
   session_not_found: "This session has ended.",

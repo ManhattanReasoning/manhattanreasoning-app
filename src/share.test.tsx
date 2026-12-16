@@ -72,8 +72,8 @@ describe("share calls", () => {
   });
 
   it("turns API errors into codes", async () => {
-    mockFetch(409, { detail: { error: "stream_busy", message: "close the local viewer first" } });
-    await expect(createShare(SID)).rejects.toMatchObject({ status: 409, code: "stream_busy" });
+    mockFetch(422, { detail: { error: "no_channels", message: "nothing to share" } });
+    await expect(createShare(SID)).rejects.toMatchObject({ status: 422, code: "no_channels" });
   });
 });
 
@@ -110,7 +110,6 @@ describe("loading a session's link", () => {
 
 describe("share errors", () => {
   it.each([
-    ["stream_busy", 409, /Close it/],
     ["no_channels", 422, /nothing to share/],
     ["board_unavailable", 503, /not answering/],
     ["session_not_found", 404, /ended/],
