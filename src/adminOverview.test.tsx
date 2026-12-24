@@ -132,7 +132,7 @@ describe("why builds didn't finish", () => {
     expect(out).toContain("Place &amp; route");
     expect(out).toContain("ECP5-85");
     expect(out).toContain("Unable to place cell");
-    expect(out).toContain('href="/builds/0b6f3c1e-0000-4000-8000-000000000000"');
+    expect(out).toContain('href="/admin/builds/0b6f3c1e-0000-4000-8000-000000000000"');
   });
 
   it("falls back to its own stage names on an older API", () => {

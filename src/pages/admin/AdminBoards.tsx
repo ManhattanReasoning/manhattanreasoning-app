@@ -1,3 +1,4 @@
+import { buildPath } from "../../admin";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getAdminBoardEvents, getAdminBoardHistory, getAdminBoards, getAdminBoardSummary, type AdminBoard, type BoardHistoryItem, type BoardSummary } from "../../api";
@@ -83,7 +84,7 @@ export function HistoryRow({ item }: { item: BoardHistoryItem }) {
       <span className="history-when dim small">{formatWhen(item.at)}</span>
       <span className={`badge badge-${historyTone(item)} badge-tight history-kind`}>{label}</span>
       <span className="history-text">
-        {item.kind === "build" && item.job_id ? <Link to={`/builds/${item.job_id}`}>{title}</Link> : title}
+        {item.kind === "build" && item.job_id ? <Link to={buildPath(item.job_id, true)}>{title}</Link> : title}
         {detail ? <span className="dim"> · {detail}</span> : null}
       </span>
     </li>
@@ -155,7 +156,7 @@ function BoardPanel({ board, onDone, presetKey }: { board: AdminBoard; onDone: (
         <dd>{board.session ? formatWhen(board.session.expires_at) : "—"}</dd>
         <dt>Build</dt>
         <dd>
-          {board.current_job_id ? <Link to={`/builds/${board.current_job_id}`}>#{shortId(board.current_job_id)}</Link> : "—"}
+          {board.current_job_id ? <Link to={buildPath(board.current_job_id, true)}>#{shortId(board.current_job_id)}</Link> : "—"}
         </dd>
         <dt>JTAG / network</dt>
         <dd>
@@ -231,7 +232,7 @@ export function AdminBoards() {
                     <td><StateBadge state={b.state} /><OfflineBadge board={b} /></td>
                     <td>{b.owner ?? "—"}</td>
                     <td>{b.session ? timeLeft(b.session.expires_at) : "—"}</td>
-                    <td>{b.current_job_id ? <Link to={`/builds/${b.current_job_id}`}>#{shortId(b.current_job_id)}</Link> : "—"}</td>
+                    <td>{b.current_job_id ? <Link to={buildPath(b.current_job_id, true)}>#{shortId(b.current_job_id)}</Link> : "—"}</td>
                     <td className="num"><BoardActions board={b} onDone={() => void res.reload()} /></td>
                   </tr>
                 ))}

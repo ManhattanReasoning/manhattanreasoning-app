@@ -1,3 +1,4 @@
+import { buildPath } from "../../admin";
 import { useId, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { getAdminOverview, type AdminBuildsOnDay, type AdminOverview as Data, type AdminStageFailures } from "../../api";
@@ -122,7 +123,7 @@ export function Failures({ stages }: { stages: AdminStageFailures[] }) {
                 <li key={c.cause}>
                   <span className="mono cause">{c.cause}</span>
                   <span className="dim small">
-                    {" "}× {c.count} · <Link to={`/builds/${c.example_job_id}`}>e.g. #{shortId(c.example_job_id)}</Link>
+                    {" "}× {c.count} · <Link to={buildPath(c.example_job_id, true)}>e.g. #{shortId(c.example_job_id)}</Link>
                   </span>
                 </li>
               ))}

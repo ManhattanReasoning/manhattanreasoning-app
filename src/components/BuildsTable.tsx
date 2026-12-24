@@ -3,8 +3,10 @@ import type { RecentBuild } from "../api";
 import { formatWhen, shortId } from "../format";
 import { BuildSource } from "./Bits";
 import { RowStatus } from "./Phase";
+import { useBuildPath } from "../admin";
 
 export function BuildsTable({ builds }: { builds: RecentBuild[] }) {
+  const buildHref = useBuildPath();
   return (
     <div className="table-wrap">
       <table className="table">
@@ -21,7 +23,7 @@ export function BuildsTable({ builds }: { builds: RecentBuild[] }) {
           {builds.map((b) => (
             <tr key={b.job_id}>
               <th scope="row">
-                <Link to={`/builds/${b.job_id}`} className="build-link">
+                <Link to={buildHref(b.job_id)} className="build-link">
                   #{shortId(b.job_id)}
                 </Link>
               </th>

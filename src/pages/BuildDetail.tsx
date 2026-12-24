@@ -8,7 +8,7 @@ import { Pipeline } from "../components/Pipeline";
 import { formatWhen, isFinished, shortId } from "../format";
 import { buildPhase, failedWhileFlashing } from "../phase";
 import { cancelSpec, detailCancelKind } from "../adminActions";
-import { useIsAdmin } from "../admin";
+import { useAdminView, useIsAdmin } from "../admin";
 import { ActionButton } from "../components/AdminAction";
 import { useSession } from "../session";
 import { useResource } from "../useResource";
@@ -43,6 +43,9 @@ export function BuildDetail() {
   const { jobId = "" } = useParams();
   const { state: session } = useSession();
   const isAdmin = useIsAdmin();
+  // The same page serves /builds/:id and /admin/builds/:id; its links stay in the view it was opened in.
+  const adminView = useAdminView();
+  const backTo = adminView ? "/admin/builds" : "/builds";
   // While the build is in flight, keep the stages and timings current (paused while the tab is hidden).
   const job = useResource(() => getJob(jobId), jobId, {
     refreshMs: (d) => (d && !isFinished(d.status) ? POLL_MS : 0),
@@ -64,11 +67,12 @@ export function BuildDetail() {
   return (
     <>
       <p className="crumb dim">
-        <Link to="/builds">Builds</Link>
+        <Link to={backTo}>{adminView ? "All builds" : "Builds"}</Link>
         {project ? (
           <>
             {" / "}
-            <Link to={`/builds?project=${encodeURIComponent(project)}`}>{project}</Link>
+            {/* The admin builds list has no project filter, so the admin crumb names the project only. */}
+            {adminView ? project : <Link to={`/builds?project=${encodeURIComponent(project)}`}>{project}</Link>}
           </>
         ) : null}
         {" / "}#{shortId(jobId)}
@@ -158,7 +162,7 @@ export function BuildDetail() {
           <LoadError error={job.error} onRetry={() => void reload()} />
           {notFound ? (
             <p>
-              <Link to="/builds">← Back to builds</Link>
+              <Link to={backTo}>← Back to builds</Link>
             </p>
           ) : null}
         </>

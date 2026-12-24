@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { probeAdmin } from "./api";
 import { ToastProvider } from "./components/AdminAction";
 import { Loading } from "./components/Bits";
@@ -19,6 +19,29 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 }
 
 export const useIsAdmin = () => useContext(AdminContext);
+
+/** The admin view is the /admin part of the app. The URL is the only place the view lives. */
+export const isAdminPath = (pathname: string) => pathname === "/admin" || pathname.startsWith("/admin/");
+
+/** Is the app in the admin view? Only an admin can be in it. */
+export function useAdminView(): boolean {
+  const isAdmin = useIsAdmin();
+  return isAdmin === true && isAdminPath(useLocation().pathname);
+}
+
+/**
+ * Where a build's page is. The admin view has its own copy under /admin, so opening a build from
+ * an admin page keeps the admin view instead of dropping back to the user one.
+ */
+export function buildPath(jobId: string, adminView: boolean): string {
+  return `${adminView ? "/admin" : ""}/builds/${encodeURIComponent(jobId)}`;
+}
+
+/** `buildPath` for the view the app is in now; for links shared by both views. */
+export function useBuildPath(): (jobId: string) => string {
+  const adminView = useAdminView();
+  return (jobId) => buildPath(jobId, adminView);
+}
 
 /**
  * Shows its children only to admins; everyone else is told the page is admin-only. This only

@@ -1,3 +1,4 @@
+import { buildPath } from "../../admin";
 import { Link, useSearchParams } from "react-router-dom";
 import { getAdminBuilds, type AdminBuild } from "../../api";
 import { cancelBuildAction } from "../../adminActions";
@@ -45,7 +46,7 @@ export function AdminBuildRow({ b, onChanged }: { b: AdminBuild; onChanged: () =
   return (
     <tr>
       <th scope="row">
-        <Link to={`/builds/${b.job_id}`} className="build-link">#{shortId(b.job_id)}</Link>
+        <Link to={buildPath(b.job_id, true)} className="build-link">#{shortId(b.job_id)}</Link>
       </th>
       <td>{b.owner}</td>
       <td>{b.project ?? b.filename ?? "—"}</td>

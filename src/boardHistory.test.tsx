@@ -75,7 +75,7 @@ describe("history lines", () => {
 
   it("draw a build as a link to the build", () => {
     const row = html(<HistoryRow item={failed} />);
-    expect(row).toContain('href="/builds/7a2d0000-0000-4000-8000-000000000000"');
+    expect(row).toContain('href="/admin/builds/7a2d0000-0000-4000-8000-000000000000"');
     expect(row).toContain("Build");
     expect(html(<HistoryRow item={offline} />)).toContain("JTAG flaky");
   });
