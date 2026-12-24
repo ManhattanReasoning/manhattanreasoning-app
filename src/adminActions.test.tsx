@@ -279,7 +279,7 @@ describe("activity", () => {
     expect(describeActivity(entry({ action: "build:cancelled" }))).toBe("Build cancelled");
     expect(html(<Target e={entry({})} />)).toContain('href="/admin/users/bob"');
     expect(html(<Target e={entry({ target_type: "build", target: "5f0c0000-0000-4000-8000-000000000000" })} />)).toContain(
-      'href="/builds/5f0c0000-0000-4000-8000-000000000000"',
+      'href="/admin/builds/5f0c0000-0000-4000-8000-000000000000"',
     );
     expect(html(<Target e={entry({ target_type: "board", target: "3" })} />)).toContain("Board 3");
   });
