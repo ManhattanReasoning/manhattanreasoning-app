@@ -676,9 +676,17 @@ describe("input", () => {
     expect(h.socket.sent).toEqual([]);
   });
 
-  it("clamps to each field's range", () => {
+  it("clamps to each field's range, and refuses a value that isn't a number", () => {
     const [dial] = parseChannels([DIAL]).known as InputChannel[];
-    expect(clampValues(dial, { volume: -5, x: 200, strike: Number.NaN })).toEqual({ volume: 0, x: 159 });
+    expect(clampValues(dial, { volume: -5, x: 200, nope: "x" })).toEqual({ volume: 0, x: 159 });
+    expect(clampValues(dial, { volume: 3, strike: Number.NaN })).toBeNull();
+    expect(clampValues(dial, { volume: "3" })).toBeNull();
+  });
+
+  it("sends nothing when a field's value isn't a number (the server would drop it)", async () => {
+    const h = await connected(undefined, { ...HELLO, mode: "play", channels: [DIAL] });
+    expect(h.client.input(6, { volume: 3, x: Number.NaN })).toBe(false);
+    expect(h.socket.sent).toEqual([]);
   });
 
   it("a watch_only error switches the page to watch and says why", async () => {

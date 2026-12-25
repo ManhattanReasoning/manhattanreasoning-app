@@ -298,12 +298,14 @@ export class PlayClient {
   /**
    * Send an input channel's values by field name. Unknown fields are left
    * out, and each value is clamped to its field's range (the server clamps
-   * too). True if sent.
+   * too); a value that isn't a number stops the whole message. True if sent.
    */
   input(channelId: number, values: Record<string, number>): boolean {
     const c = this.channel(channelId);
     if (!c || c.kind !== "input") return false;
-    return this.send({ type: "input", channel: channelId, values: clampValues(c, values) });
+    const clamped = clampValues(c, values);
+    if (!clamped) return false;
+    return this.send({ type: "input", channel: channelId, values: clamped });
   }
 
   /** Press or release a key on a `keys` input. Repeats of a held key are not sent. True if sent. */
@@ -515,11 +517,17 @@ export class PlayClient {
 }
 
 /** Keep only an input's own fields, each clamped to its range and rounded to an integer. */
-export function clampValues(c: InputChannel, values: Record<string, number>): Record<string, number> {
+/**
+ * Keep only an input's own fields, each clamped to its range and rounded to
+ * an integer. Null when one of its fields has a value that isn't a number:
+ * the server drops such a message whole, so it isn't sent at all.
+ */
+export function clampValues(c: InputChannel, values: Record<string, unknown>): Record<string, number> | null {
   const out: Record<string, number> = {};
   for (const f of c.fields) {
+    if (!(f.name in values)) continue;
     const v = values[f.name];
-    if (typeof v !== "number" || !Number.isFinite(v)) continue;
+    if (typeof v !== "number" || !Number.isFinite(v)) return null;
     out[f.name] = Math.min(f.max, Math.max(f.min, Math.round(v)));
   }
   return out;
