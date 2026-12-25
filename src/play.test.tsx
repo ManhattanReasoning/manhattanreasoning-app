@@ -469,7 +469,13 @@ describe("play connection", () => {
     expect(h.client.state.phase).toBe("live");
   });
 
-  it("4409: reconnects at once and keeps what an unchanged channel holds", async () => {
+  it("the changed-channels code is 4205", () => {
+    expect(CLOSE.CHANGED).toBe(4205);
+    expect(closeOutcome(4205)).toEqual({ phase: "retrying", retry: "changed" });
+    expect(closeOutcome(4409)).toEqual({ phase: "retrying", retry: "lost" });
+  });
+
+  it("4205: reconnects at once and keeps what an unchanged channel holds", async () => {
     const h = await connected();
     h.socket.binary(regionFull(0, 1, range(12)));
     const before = region(h.client);
@@ -484,7 +490,7 @@ describe("play connection", () => {
     expect([...region(h.client).data]).toEqual(range(12));
   });
 
-  it("4409: a channel that changed starts afresh", async () => {
+  it("4205: a channel that changed starts afresh", async () => {
     const h = await connected();
     h.socket.binary(regionFull(0, 1, range(12)));
     const before = region(h.client);
@@ -497,7 +503,7 @@ describe("play connection", () => {
     expect(region(h.client).seq).toBe(-1);
   });
 
-  it("4409 over and over falls back to the normal backoff", async () => {
+  it("4205 over and over falls back to the normal backoff", async () => {
     const h = await connected();
     for (let i = 0; i < CHANGED_AT_ONCE; i++) {
       h.socket.open();
@@ -529,6 +535,7 @@ describe("play connection", () => {
     [CLOSE.RESTARTING, "lost", 5000],
     [1006, "lost", 5000],
     [CLOSE.RATE_LIMITED, "rate_limited", 60_000],
+    [4409, "lost", 5000], // not a /play code: unknown, like any other
   ] as const)("close %i retries (%s) after %i ms", async (code, reason, ms) => {
     const h = await connected();
     h.socket.serverClose(code);

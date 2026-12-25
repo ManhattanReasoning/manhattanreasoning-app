@@ -75,7 +75,8 @@ export const INITIAL_STATE: PlayState = {
 /** Close codes from the share-link contract. */
 export const CLOSE = {
   NOT_FOUND: 4404,
-  CHANGED: 4409,
+  /** The channels changed: reconnect now. (4409 means something else on the owner's stream; here it is just unknown.) */
+  CHANGED: 4205,
   ENDED: 4410,
   REVOKED: 4411,
   FULL: 4429,
@@ -115,7 +116,7 @@ export const RETRY_FIRST_MS = 5_000;
 export const RETRY_MAX_MS = 30_000;
 /** After too many joins from this network: "retry after a minute". */
 export const RATE_LIMIT_MS = 60_000;
-/** 4409 means "reconnect now", but a link that keeps changing gets the normal backoff. */
+/** 4205 means "reconnect now", but a link that keeps changing gets the normal backoff. */
 export const CHANGED_AT_ONCE = 3;
 
 export function retryDelay(attempt: number, reason: RetryReason = "unavailable"): number {
@@ -232,7 +233,7 @@ export class PlayClient {
   private socket: SocketLike | null = null;
   private timer: unknown = null;
   private attempt = 0;
-  /** 4409s in a row without getting live in between. */
+  /** 4205s in a row without getting live in between. */
   private changedStreak = 0;
   private stopped = false;
   /** Keys held down, per `keys` input channel. */
