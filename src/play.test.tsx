@@ -2,14 +2,18 @@
 // (region full and pages, fifo chunks), descriptors, the connection's state
 // machine on each close code, input messages, the panels chosen by kind and
 // view (with each kind's generic fallback), and what the page says.
-// The descriptors and the input message are the contract's own examples
-// (src/play/fixtures/share_v3); everything else is made up.
+// The descriptors and the input and release_all messages are the contract's
+// own examples (src/play/fixtures/share_v3, copied from the server's tests);
+// everything else is made up.
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import inputMessage from "./play/fixtures/share_v3/input_message.json";
-import keysFixture from "./play/fixtures/share_v3/keys.json";
-import screenFixture from "./play/fixtures/share_v3/screen.json";
+import {
+  inputExample as inputMessage,
+  keysExample as keysFixture,
+  releaseAllExample,
+  screenExample as screenFixture,
+} from "./play/fixtures/share_v3";
 import { channelKey, isKeysInput, isPaintableImage, NO_CHANNELS, parseChannels, type InputChannel, type RegionChannel } from "./play/channels";
 import {
   CHANGED_AT_ONCE,
@@ -111,11 +115,28 @@ describe("contract fixtures", () => {
     expect(isKeysInput(keys)).toBe(true);
   });
 
-  it("the sample input message is what a key press sends", async () => {
+  it("a key press sends exactly the contract's input message", async () => {
+    const h = await connected();
+    h.socket.text({ type: "mode", mode: "play" });
+    h.client.key(inputMessage.channel, inputMessage.values.key, true);
+    expect(h.socket.sent).toEqual([inputMessage]);
+  });
+
+  it("leaving with a key held sends exactly the contract's release_all", async () => {
     const h = await connected();
     h.socket.text({ type: "mode", mode: "play" });
     h.client.key(1, 65, true);
-    expect(h.socket.sent).toEqual([inputMessage]);
+    const s = h.socket;
+    h.client.stop();
+    expect(s.sent).toEqual([inputMessage, releaseAllExample]);
+  });
+
+  it("losing focus sends exactly the contract's release_all too", async () => {
+    const h = await connected();
+    h.socket.text({ type: "mode", mode: "play" });
+    h.client.key(1, 65, true);
+    h.client.releaseAll();
+    expect(h.socket.sent[1]).toEqual(releaseAllExample);
   });
 });
 

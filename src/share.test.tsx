@@ -5,8 +5,7 @@ import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_URL, ApiError, createShare, getShare, revokeShare, setShareMode, type ShareLink } from "./api";
 import { ShareControlView, type ShareActions } from "./components/ShareControl";
-import keys from "./play/fixtures/share_v3/keys.json";
-import screen from "./play/fixtures/share_v3/screen.json";
+import { keysExample as keys, screenExample as screen } from "./play/fixtures/share_v3";
 import { canPlay, loadShare, shareErrorMessage, shareRefreshMs, viewersLine } from "./share";
 
 const SID = "3f9c2a71-0000-4000-8000-000000000001";
