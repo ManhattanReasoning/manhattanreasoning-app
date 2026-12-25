@@ -252,6 +252,62 @@ export const listMySessions = () => request<MySession[]>("/sessions");
 export const releaseSession = (sessionId: string) =>
   request<unknown>(`/sessions/${encodeURIComponent(sessionId)}/release`, { method: "POST" });
 
+export type ShareMode = "watch" | "play";
+
+/** One of a link's channels (its public descriptor). The play page reads the rest by kind and view. */
+export interface ShareChannel {
+  id: number;
+  name: string;
+  /** `region`, `fifo` or `input`. */
+  kind: string;
+  /** A hint for the play page, or null. */
+  view: string | null;
+  sharing?: string;
+  [field: string]: unknown;
+}
+
+/** A session's public share link (`/sessions/{id}/share`). The token is shown only to the owner. */
+export interface ShareLink {
+  /** The public play page, `<app>/#/play/<token>`. */
+  url: string;
+  token: string;
+  mode: ShareMode;
+  /** What the link exposes. */
+  channels: ShareChannel[];
+  /** Where the channels came from: `request`, `build` or `detected`. Absent from an older API. */
+  channels_from?: string;
+  created_at: string;
+  /** The latest the link can last (the session's hard deadline); null when unknown. */
+  ends_at: string | null;
+  viewers: number;
+  max_viewers: number;
+}
+
+const sharePath = (sessionId: string) => `/sessions/${encodeURIComponent(sessionId)}/share`;
+const jsonBody = (body: object): RequestInit => ({
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+/**
+ * Share a live session. 201 new, or 200 with the existing link (its mode unchanged).
+ * 422 `no_channels` (nothing to share); 503 `share_unavailable` (sharing isn't available on this server);
+ * 503 `board_unavailable`; 404 `session_not_found`.
+ */
+export const createShare = (sessionId: string, mode: ShareMode = "watch") =>
+  request<ShareLink>(sharePath(sessionId), { method: "POST", ...jsonBody({ mode }) });
+
+/** The session's link. 404 `share_not_found` when it has none. */
+export const getShare = (sessionId: string) => request<ShareLink>(sharePath(sessionId));
+
+/** Switch between watch-only and anyone-can-play. */
+export const setShareMode = (sessionId: string, mode: ShareMode) =>
+  request<ShareLink>(sharePath(sessionId), { method: "PATCH", ...jsonBody({ mode }) });
+
+/** Turn the link off; everyone watching is disconnected. */
+export const revokeShare = (sessionId: string) =>
+  request<void>(sharePath(sessionId), { method: "DELETE" });
+
 /** Where the browser goes to start GitHub sign-in; the API redirects back. */
 export function signInUrl(returnTo: string): string {
   return `${API_URL}/auth/github/login?return_to=${encodeURIComponent(returnTo)}`;

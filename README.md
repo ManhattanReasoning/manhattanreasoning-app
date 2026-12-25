@@ -20,6 +20,17 @@ needs no rewrite rules. Runtime dependencies: `react`, `react-dom`,
 | `/#/builds` | Projects and the latest builds |
 | `/#/builds/<id>` | Pipeline stages, timings and the live log of one build |
 | `/#/membership` | Membership status, Subscribe / Manage billing, and the return from checkout |
+| `/#/play/<token>` | Public, no sign-in: a shared session's channels (its live picture, and its keyboard when the owner lets viewers play) |
+
+Overview's reserved-board rows have a **Share** control: make a public link (watch-only by
+default), copy it, switch between watch only and anyone can play, or turn it off.
+The play page is assembled from the link's channel list. Channels have a kind
+(`region`, `fifo`, `input`) and a view hint; `src/play/panels/` picks a panel
+by kind + view, and a view it doesn't know gets the kind's generic panel (a hex
+dump, a byte counter, a form of fields). Only a kind it doesn't know is noted
+and left out. `npm run dev` also serves `/#/play/dev-mock` (and `-watch`, and
+`-fallback`, which has an unknown view on every kind), a made-up stream with no server
+(`src/dev/mockPlay.ts`, dev builds only).
 
 ## Local development
 
@@ -57,6 +68,9 @@ Everything goes through `src/api.ts`.
 - `GET /auth/me`, `DELETE /auth/session`
 - `GET /usage`
 - `GET /dashboard/overview`, `GET /dashboard/projects`, `GET /dashboard/jobs/{id}`
+- `POST`, `GET`, `PATCH`, `DELETE /sessions/{id}/share`: the owner's share link
+- `GET /play/{token}` and `WS /play/{token}/stream`, sent without credentials
+  (`src/play/client.ts`)
 - `POST /dashboard/jobs/{id}/stream-ticket`, then
   `GET /dashboard/jobs/{id}/logs/stream?ticket=<ticket>` (server-sent events;
   the ticket is single-use, so a dropped stream asks for a new one)

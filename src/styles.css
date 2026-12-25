@@ -640,3 +640,64 @@ select {
 .usage-owner-val { font-variant-numeric: tabular-nums; font-weight: 600; }
 .usage-owners li.dim .usage-owner-val { font-weight: 400; }
 .usage-who { font-size: 12.5px; color: var(--ink-2); }
+
+/* ---------------- share control (Overview) ---------------- */
+.share { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; font-size: 13px; }
+.share:not(.share-on) { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 10px; }
+.share-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.share-url {
+  flex: 1 1 260px; min-width: 0; font: inherit; font-family: var(--mono); font-size: 12px;
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--line-soft); color: var(--ink);
+}
+.reserved-row > div:first-child { flex: 1 1 420px; min-width: 0; }
+
+/* ---------------- public play page ---------------- */
+.play-page { min-height: 100vh; background: var(--code-bg); color: var(--code-ink); display: flex; flex-direction: column; }
+.play-top { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: 1px solid var(--code-line); }
+.play-top .logo-img { filter: invert(1); }
+.play-title { font-size: 14px; font-weight: 600; }
+.play-mode { font-size: 12px; padding: 2px 10px; border-radius: 999px; border: 1px solid #33405a; color: var(--code-ink); }
+.play-mode-play { border-color: var(--span2); color: #7fe0cf; }
+.play-main { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 16px; gap: 10px; }
+.play-stage { position: relative; width: 100%; max-width: 800px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.play-stage-empty { aspect-ratio: 4 / 3; background: #000; outline: 1px solid var(--code-line); }
+.play-frame { width: 100%; background: #000; outline: 1px solid var(--code-line); }
+.play-canvas { display: block; width: 100%; height: 100%; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: manipulation; }
+.play-canvas:focus { outline: 2px solid var(--span2); outline-offset: 2px; }
+.play-stage-dim > :not(.play-overlay) { opacity: 0.35; }
+.play-overlay {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 16px; text-align: center;
+}
+.play-overlay-title { font-size: 16px; font-weight: 600; color: #fff; }
+.play-overlay-detail { font-size: 13px; color: var(--code-dim); max-width: 40ch; }
+.play-meta { display: flex; gap: 16px; font-size: 13px; color: var(--code-dim); font-variant-numeric: tabular-nums; min-height: 1.5em; }
+.play-hint { font-size: 13px; color: var(--code-ink); }
+.play-page { overflow-x: hidden; }
+.play-top { flex-wrap: wrap; }
+.play-main { min-width: 0; width: 100%; }
+.play-frame { min-width: 0; }
+.play-keys {
+  width: 100%; padding: 28px 16px; text-align: center; font-size: 14px; color: var(--code-ink);
+  border: 1px dashed #33405a; border-radius: var(--radius); cursor: pointer;
+}
+.play-keys:focus { outline: 2px solid var(--span2); outline-offset: 2px; }
+.play-note { font-size: 12px; color: var(--code-dim); }
+
+/* generic channel panels on the play page (a view the page doesn't know) */
+.play-panel { width: 100%; border: 1px solid var(--code-line); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.play-panel-head { font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
+.play-panel-name { font-weight: 600; color: #fff; }
+.play-panel-kind { font-family: var(--mono); font-size: 12px; color: var(--code-dim); }
+.play-panel-foot { font-size: 12px; color: var(--code-dim); }
+.play-hex { font-family: var(--mono); font-size: 12px; line-height: 1.45; color: var(--code-ink); overflow-x: auto; margin: 0; }
+.play-fifo { font-size: 14px; font-variant-numeric: tabular-nums; }
+.play-fifo .dim { color: var(--code-dim); }
+.play-form { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.play-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.play-field .dim { color: var(--code-dim); font-size: 12px; }
+.play-field input[type="number"], .play-field select {
+  font: inherit; font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid #33405a;
+  background: #0a0e14; color: var(--code-ink); width: 7em;
+}
+.play-field-value { font-family: var(--mono); font-size: 12px; min-width: 3ch; }
