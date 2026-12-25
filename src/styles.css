@@ -683,3 +683,21 @@ select {
 }
 .play-keys:focus { outline: 2px solid var(--span2); outline-offset: 2px; }
 .play-note { font-size: 12px; color: var(--code-dim); }
+
+/* generic channel panels on the play page (a view the page doesn't know) */
+.play-panel { width: 100%; border: 1px solid var(--code-line); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.play-panel-head { font-size: 13px; display: flex; gap: 8px; align-items: baseline; }
+.play-panel-name { font-weight: 600; color: #fff; }
+.play-panel-kind { font-family: var(--mono); font-size: 12px; color: var(--code-dim); }
+.play-panel-foot { font-size: 12px; color: var(--code-dim); }
+.play-hex { font-family: var(--mono); font-size: 12px; line-height: 1.45; color: var(--code-ink); overflow-x: auto; margin: 0; }
+.play-fifo { font-size: 14px; font-variant-numeric: tabular-nums; }
+.play-fifo .dim { color: var(--code-dim); }
+.play-form { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; }
+.play-field { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.play-field .dim { color: var(--code-dim); font-size: 12px; }
+.play-field input[type="number"], .play-field select {
+  font: inherit; font-size: 13px; padding: 3px 6px; border-radius: 6px; border: 1px solid #33405a;
+  background: #0a0e14; color: var(--code-ink); width: 7em;
+}
+.play-field-value { font-family: var(--mono); font-size: 12px; min-width: 3ch; }

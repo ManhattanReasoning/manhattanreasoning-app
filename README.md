@@ -24,10 +24,13 @@ needs no rewrite rules. Runtime dependencies: `react`, `react-dom`,
 
 Overview's reserved-board rows have a **Share** control: make a public link (watch-only by
 default), copy it, switch between watch only and anyone can play, or turn it off.
-The play page is assembled from the link's channel list: `src/play/panels/` has one
-component per channel type it can show, and it notes any channel it can't.
-`npm run dev` also serves `/#/play/dev-mock` (and `-watch`, `-text`), a made-up
-stream with no server (`src/dev/mockPlay.ts`, dev builds only).
+The play page is assembled from the link's channel list. Channels have a kind
+(`region`, `fifo`, `input`) and a view hint; `src/play/panels/` picks a panel
+by kind + view, and a view it doesn't know gets the kind's generic panel (a hex
+dump, a byte counter, a form of fields). Only a kind it doesn't know is noted
+and left out. `npm run dev` also serves `/#/play/dev-mock` (and `-watch`, and
+`-fallback`, which has an unknown view on every kind), a made-up stream with no server
+(`src/dev/mockPlay.ts`, dev builds only).
 
 ## Local development
 

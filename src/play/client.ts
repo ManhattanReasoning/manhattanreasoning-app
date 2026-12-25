@@ -3,22 +3,24 @@
 // globals here (fetch, WebSocket and timers are passed in) so tests can drive
 // every close code with a fake socket.
 //
-// Binary messages start with a channel id; each output channel the page knows
-// gets a decoder (OUTPUT_DECODERS) and panels subscribe to it by id. Input
-// goes out as `{"type":"input","channel":<id>,...}`.
+// Binary messages start with a channel id and a payload kind. Each board ->
+// viewer channel gets a decoder by its kind (region or fifo out), and panels
+// subscribe to it by id. Input goes out as
+// `{"type":"input","channel":N,"values":{...}}`, by field name.
 
 import type { ShareMode } from "../api";
 import {
-  firstOfType,
+  channelKey,
+  isKeysInput,
   NO_CHANNELS,
   parseChannels,
-  sameChannel,
-  splitMessage,
+  type Channel,
   type ChannelList,
-  type FramebufferChannel,
-  type KnownChannel,
+  type FifoChannel,
+  type InputChannel,
+  type RegionChannel,
 } from "./channels";
-import { decodeFrame, Framebuffer, FrameError } from "./frames";
+import { decodeFifo, decodeRegion, FifoTally, FrameError, RegionBuffer, splitMessage } from "./frames";
 
 export type { ShareMode };
 
@@ -42,7 +44,7 @@ export type Phase =
   /** Something unexpected; `message` says what. */
   | "error";
 
-export type RetryReason = "unavailable" | "lost" | "rate_limited";
+export type RetryReason = "unavailable" | "lost" | "rate_limited" | "changed";
 
 export interface PlayState {
   phase: Phase;
@@ -73,12 +75,14 @@ export const INITIAL_STATE: PlayState = {
 /** Close codes from the share-link contract. */
 export const CLOSE = {
   NOT_FOUND: 4404,
+  CHANGED: 4409,
   ENDED: 4410,
   REVOKED: 4411,
   FULL: 4429,
   RATE_LIMITED: 4430,
   FORBIDDEN: 4403,
   UNAVAILABLE: 4503,
+  RESTARTING: 1012,
 } as const;
 
 /** What a close code means for the page: a final phase, or a retry. */
@@ -94,21 +98,25 @@ export function closeOutcome(code: number): { phase: Phase; retry?: RetryReason 
       return { phase: "full" };
     case CLOSE.FORBIDDEN:
       return { phase: "forbidden" };
+    case CLOSE.CHANGED:
+      return { phase: "retrying", retry: "changed" };
     case CLOSE.RATE_LIMITED:
       return { phase: "retrying", retry: "rate_limited" };
     case CLOSE.UNAVAILABLE:
       return { phase: "retrying", retry: "unavailable" };
     default:
-      // A network drop (1006), a server restart (1001, 1012) or anything else.
+      // A server restart (1012), a network drop (1006) or anything else.
       return { phase: "retrying", retry: "lost" };
   }
 }
 
-/** The contract says to wait 5 s after 4503; drops back off from there. */
+/** The contract says to wait 5 s after 4503 or 1012; retries back off from there. */
 export const RETRY_FIRST_MS = 5_000;
 export const RETRY_MAX_MS = 30_000;
 /** After too many joins from this network: "retry after a minute". */
 export const RATE_LIMIT_MS = 60_000;
+/** 4409 means "reconnect now", but a link that keeps changing gets the normal backoff. */
+export const CHANGED_AT_ONCE = 3;
 
 export function retryDelay(attempt: number, reason: RetryReason = "unavailable"): number {
   if (reason === "rate_limited") return RATE_LIMIT_MS;
@@ -146,37 +154,49 @@ export function infoUrl(apiUrl: string, token: string): string {
   return `${apiUrl}/play/${encodeURIComponent(token)}`;
 }
 
-// ── output channels ─────────────────────────────────────────────────────────
+// ── board -> viewer channels ────────────────────────────────────────────────
 
-/** What an output channel's messages build up; panels read it after a change. */
+/** What a channel's messages build up; panels read it after a change. */
 export interface ChannelOutput {
-  /** Take one payload (the bytes after the channel id). True if something changed. */
-  apply(payload: Uint8Array): boolean;
+  /** Take one payload (kind and body after the channel id). True if something changed. */
+  apply(kind: number, body: Uint8Array): boolean;
 }
 
-export class FramebufferOutput implements ChannelOutput {
-  readonly framebuffer: Framebuffer;
-  constructor(readonly channel: FramebufferChannel) {
-    this.framebuffer = new Framebuffer(channel);
+export class RegionOutput implements ChannelOutput {
+  readonly buffer: RegionBuffer;
+  constructor(readonly channel: RegionChannel) {
+    this.buffer = new RegionBuffer(channel);
   }
-  apply(payload: Uint8Array): boolean {
+  apply(kind: number, body: Uint8Array): boolean {
     try {
-      return this.framebuffer.apply(decodeFrame(payload, this.channel));
+      return this.buffer.apply(decodeRegion(kind, body, this.channel));
     } catch (err) {
-      if (err instanceof FrameError) return false; // the next full frame repairs the picture
+      if (err instanceof FrameError) return false; // the next full message repairs it
       throw err;
     }
   }
 }
 
-/** One decoder per output channel type. `keys` is input only, so it has none. */
-const OUTPUT_DECODERS: { [T in KnownChannel["type"]]?: (c: Extract<KnownChannel, { type: T }>) => ChannelOutput } = {
-  framebuffer: (c) => new FramebufferOutput(c),
-};
+export class FifoOutput implements ChannelOutput {
+  readonly tally: FifoTally;
+  constructor(readonly channel: FifoChannel) {
+    this.tally = new FifoTally(channel.word_bytes);
+  }
+  apply(kind: number, body: Uint8Array): boolean {
+    try {
+      return this.tally.apply(decodeFifo(kind, body));
+    } catch (err) {
+      if (err instanceof FrameError) return false;
+      throw err;
+    }
+  }
+}
 
-function decoderFor(c: KnownChannel): ChannelOutput | null {
-  const make = OUTPUT_DECODERS[c.type] as ((c: KnownChannel) => ChannelOutput) | undefined;
-  return make ? make(c) : null;
+/** One decoder per board -> viewer kind. Inputs and fifos in send nothing to viewers. */
+function decoderFor(c: Channel): ChannelOutput | null {
+  if (c.kind === "region") return new RegionOutput(c);
+  if (c.kind === "fifo" && c.direction === "out") return new FifoOutput(c);
+  return null;
 }
 
 // ── the client ──────────────────────────────────────────────────────────────
@@ -212,9 +232,12 @@ export class PlayClient {
   private socket: SocketLike | null = null;
   private timer: unknown = null;
   private attempt = 0;
+  /** 4409s in a row without getting live in between. */
+  private changedStreak = 0;
   private stopped = false;
-  private readonly held = new Set<number>();
-  private readonly outputs = new Map<number, { channel: KnownChannel; output: ChannelOutput }>();
+  /** Keys held down, per `keys` input channel. */
+  private readonly held = new Map<number, Set<number>>();
+  private readonly outputs = new Map<number, { key: string; output: ChannelOutput }>();
   private readonly listeners = new Map<number, Set<Listener>>();
 
   constructor(
@@ -249,7 +272,7 @@ export class PlayClient {
     void this.connect();
   }
 
-  /** The decoded output of a channel, if it is an output channel this page knows. */
+  /** The decoded output of a board -> viewer channel this page knows. */
   output(channelId: number): ChannelOutput | undefined {
     return this.outputs.get(channelId)?.output;
   }
@@ -262,31 +285,53 @@ export class PlayClient {
     return () => set!.delete(fn);
   }
 
-  /** The `keys` channel, if the link has one. */
-  get keysChannel(): number | null {
-    return firstOfType(this.state.channels, "keys")?.id ?? null;
+  /** Can input be sent now: live, in play mode. */
+  get canSend(): boolean {
+    return this.state.mode === "play" && this.socket?.readyState === OPEN;
   }
 
-  /** Press or release a key on the keys channel. Repeats of a held key are not sent. True if sent. */
-  key(code: number, down: boolean): boolean {
-    const channel = this.keysChannel;
-    if (channel === null) return false;
-    if (down ? this.held.has(code) : !this.held.has(code)) return false;
-    if (down) this.held.add(code);
-    else this.held.delete(code);
-    return this.send({ type: "input", channel, key: code, down });
+  private channel(id: number): Channel | undefined {
+    return this.state.channels.known.find((c) => c.id === id);
   }
 
-  /** Release every held key in one message (blur, hidden tab, leaving). */
+  /**
+   * Send an input channel's values by field name. Unknown fields are left
+   * out, and each value is clamped to its field's range (the server clamps
+   * too). True if sent.
+   */
+  input(channelId: number, values: Record<string, number>): boolean {
+    const c = this.channel(channelId);
+    if (!c || c.kind !== "input") return false;
+    return this.send({ type: "input", channel: channelId, values: clampValues(c, values) });
+  }
+
+  /** Press or release a key on a `keys` input. Repeats of a held key are not sent. True if sent. */
+  key(channelId: number, code: number, down: boolean): boolean {
+    const c = this.channel(channelId);
+    if (!c || !isKeysInput(c) || !this.canSend) return false;
+    const range = c.fields.find((f) => f.name === "key")!;
+    if (code < range.min || code > range.max) return false;
+    let held = this.held.get(channelId);
+    if (!held) this.held.set(channelId, (held = new Set()));
+    if (down ? held.has(code) : !held.has(code)) return false;
+    if (down) held.add(code);
+    else held.delete(code);
+    return this.send({ type: "input", channel: channelId, values: { key: code, down: down ? 1 : 0 } });
+  }
+
+  /** Release every held key, one message per keys channel (blur, hidden tab, leaving). */
   releaseAll(): void {
-    const channel = this.keysChannel;
-    if (this.held.size === 0 || channel === null) return;
-    this.held.clear();
-    this.send({ type: "release_all", channel });
+    for (const [channel, held] of this.held) {
+      if (held.size === 0) continue;
+      held.clear();
+      this.send({ type: "release_all", channel });
+    }
   }
 
-  get heldKeys(): ReadonlySet<number> {
-    return this.held;
+  /** Keys held on a channel (all channels when none is given). */
+  heldKeys(channelId?: number): ReadonlySet<number> {
+    if (channelId !== undefined) return this.held.get(channelId) ?? new Set();
+    return new Set([...this.held.values()].flatMap((s) => [...s]));
   }
 
   // ── internals ─────────────────────────────────────────────────────────────
@@ -303,6 +348,10 @@ export class PlayClient {
     return true;
   }
 
+  private forgetKeys(): void {
+    this.held.clear();
+  }
+
   private cancelTimer(): void {
     if (this.timer !== null) this.deps.clearTimeout(this.timer);
     this.timer = null;
@@ -310,8 +359,14 @@ export class PlayClient {
 
   private scheduleRetry(reason: RetryReason): void {
     if (this.stopped) return;
+    this.forgetKeys();
+    if (reason === "changed" && ++this.changedStreak <= CHANGED_AT_ONCE) {
+      // "Reconnect now": no wait, and the panels stay up meanwhile.
+      this.cancelTimer();
+      void this.connect();
+      return;
+    }
     const ms = retryDelay(this.attempt++, reason);
-    this.held.clear();
     this.set({ phase: "retrying", retry: { reason, at: this.deps.now() + ms } });
     this.cancelTimer();
     this.timer = this.deps.setTimeout(() => {
@@ -323,7 +378,7 @@ export class PlayClient {
   private finish(phase: Phase, message: string | null = null): void {
     this.stopped = true;
     this.cancelTimer();
-    this.held.clear();
+    this.forgetKeys();
     this.set({ phase, retry: null, message });
   }
 
@@ -372,15 +427,15 @@ export class PlayClient {
     this.set(patch);
   }
 
-  /** Keep a decoder per output channel; an unchanged channel keeps its picture. */
+  /** Keep a decoder per board -> viewer channel; an unchanged channel keeps what it holds. */
   private syncOutputs(list: ChannelList): void {
     const ids = new Set<number>();
     for (const c of list.known) {
       ids.add(c.id);
-      const have = this.outputs.get(c.id);
-      if (have && sameChannel(have.channel, c)) continue;
+      const key = channelKey(c);
+      if (this.outputs.get(c.id)?.key === key) continue;
       const output = decoderFor(c);
-      if (output) this.outputs.set(c.id, { channel: c, output });
+      if (output) this.outputs.set(c.id, { key, output });
       else this.outputs.delete(c.id);
     }
     for (const id of [...this.outputs.keys()]) if (!ids.has(id)) this.outputs.delete(id);
@@ -417,9 +472,9 @@ export class PlayClient {
     if (!(data instanceof ArrayBuffer || data instanceof Uint8Array)) return;
     const msg = splitMessage(data);
     if (!msg) return;
-    // A channel this page doesn't know (or an input-only one) has no decoder: ignored.
+    // A channel this page doesn't know, or a viewer -> board one, has no decoder: ignored.
     const out = this.outputs.get(msg.channel)?.output;
-    if (!out || !out.apply(msg.payload)) return;
+    if (!out || !out.apply(msg.kind, msg.body)) return;
     for (const fn of this.listeners.get(msg.channel) ?? []) fn(out);
   }
 
@@ -433,6 +488,7 @@ export class PlayClient {
     switch (m.type) {
       case "hello":
         this.attempt = 0;
+        this.changedStreak = 0;
         this.applyInfo(m as PlayInfo);
         this.set({ phase: "live", retry: null, message: null });
         break;
@@ -442,19 +498,30 @@ export class PlayClient {
       case "mode":
         if (isMode(m.mode)) {
           // The server releases held keys when play is switched off; forget ours too.
-          if (m.mode === "watch") this.held.clear();
+          if (m.mode === "watch") this.forgetKeys();
           this.set({ mode: m.mode, watchOnlyNotice: m.mode === "watch" && this.state.watchOnlyNotice });
         }
         break;
       case "error":
         if (m.error === "watch_only") {
-          this.held.clear();
+          this.forgetKeys();
           this.set({ mode: "watch", watchOnlyNotice: true });
         }
         break;
-      // Anything else (a newer message type) is ignored.
+      // Anything else (`state`, `turn`, or something newer) is ignored for now.
     }
   }
+}
+
+/** Keep only an input's own fields, each clamped to its range and rounded to an integer. */
+export function clampValues(c: InputChannel, values: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const f of c.fields) {
+    const v = values[f.name];
+    if (typeof v !== "number" || !Number.isFinite(v)) continue;
+    out[f.name] = Math.min(f.max, Math.max(f.min, Math.round(v)));
+  }
+  return out;
 }
 
 /** The browser's own fetch, WebSocket and timers. */

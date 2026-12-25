@@ -1,0 +1,4 @@
+{"id": 1, "name": "keys", "kind": "input", "view": "keys",
+ "sharing": "broadcast",
+ "fields": [{"name": "key", "min": 0, "max": 127, "default": 0, "control": "key"},
+            {"name": "down", "min": 0, "max": 1, "default": 0, "control": "down"}]}

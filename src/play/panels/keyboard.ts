@@ -1,16 +1,17 @@
-// Keyboard capture for a focused panel: the keys channel's input.
+// Keyboard capture for a focused panel: a `keys` input channel's values.
 import type { KeyboardEvent } from "react";
 import type { PlayClient } from "../client";
 import { keyCode } from "../frames";
 
-/** Event handlers for an element that sends keys while focused (when `enabled`). */
+/** Event handlers for an element that sends keys to `keysChannel` while focused. */
 export function keyCaptureHandlers(
   client: PlayClient | null,
-  enabled: boolean,
+  keysChannel: number | null,
   onFocusChange: (focused: boolean) => void,
 ) {
+  const enabled = keysChannel !== null;
   const onKey = (down: boolean) => (e: KeyboardEvent<HTMLElement>) => {
-    if (!client || !enabled) return;
+    if (!client || keysChannel === null) return;
     // Browser shortcuts stay the browser's; Shift-Tab still moves focus away.
     // There are no codes for Ctrl, Shift, Alt or Meta themselves.
     if (down && (e.ctrlKey || e.metaKey || e.altKey)) return;
@@ -18,7 +19,7 @@ export function keyCaptureHandlers(
     const code = keyCode(e.key);
     if (code === null) return;
     e.preventDefault();
-    client.key(code, down);
+    client.key(keysChannel, code, down);
   };
   return {
     tabIndex: enabled ? 0 : -1,

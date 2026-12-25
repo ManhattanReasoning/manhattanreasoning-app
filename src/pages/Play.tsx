@@ -1,12 +1,14 @@
 // The public page behind a share link (`/#/play/<token>`). No sign-in: anyone
-// with the link gets the design's channels (its picture, and its keyboard when
-// the owner allows playing). The page is assembled from the link's channel
-// list (src/play/panels); painting and key capture follow the SDK's local live viewer.
+// with the link gets the design's channels (for a game, its picture, and its
+// keyboard when the owner allows playing). The page is assembled from the
+// link's channel list by kind and view (src/play/panels); painting and key
+// capture follow the SDK's local live viewer.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { API_URL } from "../api";
 import { Logo } from "../components/Bits";
+import { isInbound } from "../play/channels";
 import { browserDeps, INITIAL_STATE, PlayClient, type PlayDeps, type PlayState } from "../play/client";
 import { planPanels, type PanelPlan } from "../play/panels";
 
@@ -25,6 +27,8 @@ export function phaseText(s: PlayState, now: number): { title: string; detail?: 
           return { title: "The board is not answering right now.", detail: when };
         case "rate_limited":
           return { title: "Too many people joined from your network just now.", detail: when };
+        case "changed":
+          return { title: "The link changed.", detail: when };
         default:
           return { title: "The connection dropped.", detail: when };
       }
@@ -59,25 +63,23 @@ export function endsText(s: PlayState): string | null {
 /** The hint under the stage. */
 export function playHint(s: PlayState, plan: PanelPlan, focused: boolean): string | null {
   if (s.phase !== "live") return null;
+  const hasInput = s.channels.known.some(isInbound);
   if (!plan.playable) {
     if (s.watchOnlyNotice) return "Watch only: the owner has not turned on playing.";
-    return firstKeys(s) ? "Watch only." : null;
+    return hasInput ? "Watch only." : null;
   }
-  return focused
-    ? "Playing: your keys go to the game. Click outside to stop."
-    : plan.panels.some((p) => p.channel.type === "framebuffer")
-      ? "Click the picture to play."
-      : "Click the keyboard pad to play.";
+  if (focused) return "Playing: your keys go to the game. Click outside to stop.";
+  if (plan.keyboard === "picture") return "Click the picture to play.";
+  if (plan.keyboard === "pad") return "Click the keyboard pad to play.";
+  return "Use the controls to play.";
 }
-
-const firstKeys = (s: PlayState) => s.channels.known.some((c) => c.type === "keys");
 
 export function unknownNote(plan: PanelPlan): string | null {
   const n = plan.unknown.length;
   if (n === 0) return null;
   return n === 1
-    ? "This link has a channel this page can't show yet."
-    : `This link has ${n} channels this page can't show yet.`;
+    ? "This link has a channel of a kind this page can't show yet."
+    : `This link has ${n} channels of a kind this page can't show yet.`;
 }
 
 const canRetryByHand = (s: PlayState) => s.phase === "full" || s.phase === "error" || s.phase === "retrying";
@@ -198,13 +200,14 @@ export function PlayPage() {
 
   const plan = planPanels(state.channels, state.mode);
   const live = state.phase === "live";
-  const panels = plan.panels.map(({ channel, Component, keys }) => (
+  const panels = plan.panels.map(({ channel, key, Component, keys }) => (
     <Component
-      key={`${channel.type}-${channel.id}`}
+      key={key}
       channel={channel}
       client={client}
       state={state}
-      keys={keys && live}
+      keys={live ? keys : null}
+      playable={plan.playable && live}
       onFocusChange={setFocused}
     />
   ));

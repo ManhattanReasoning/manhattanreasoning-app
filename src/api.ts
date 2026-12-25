@@ -254,22 +254,28 @@ export const releaseSession = (sessionId: string) =>
 
 export type ShareMode = "watch" | "play";
 
-/** One of a link's channels; only `id` and `type` are the same for every type. */
+/** One of a link's channels (its public descriptor). The play page reads the rest by kind and view. */
 export interface ShareChannel {
   id: number;
-  type: string;
+  name: string;
+  /** `region`, `fifo` or `input`. */
+  kind: string;
+  /** A hint for the play page, or null. */
+  view: string | null;
   sharing?: string;
   [field: string]: unknown;
 }
 
 /** A session's public share link (`/sessions/{id}/share`). The token is shown only to the owner. */
 export interface ShareLink {
-  /** The public play page, `<app>/#/play/<token>`. */
-  url: string;
-  token: string;
+  /** The public play page, `<app>/#/play/<token>`; null if the server can no longer show it. */
+  url: string | null;
+  token: string | null;
   mode: ShareMode;
-  /** What the link exposes: `framebuffer`, `keys`, and later other types. */
+  /** What the link exposes. */
   channels: ShareChannel[];
+  /** Where the channels came from: `request`, `build` or `detected`. Absent from an older API. */
+  channels_from?: string;
   created_at: string;
   /** The latest the link can last (the session's hard deadline); null when unknown. */
   ends_at: string | null;
@@ -285,7 +291,7 @@ const jsonBody = (body: object): RequestInit => ({
 
 /**
  * Share a live session. 201 new, or 200 with the existing link (its mode unchanged).
- * 422 `no_channels` (nothing to share);
+ * 422 `no_channels` (nothing to share); 503 `share_unavailable` (sharing isn't set up on the server);
  * 503 `board_unavailable`; 404 `session_not_found`.
  */
 export const createShare = (sessionId: string, mode: ShareMode = "watch") =>

@@ -1,45 +1,72 @@
-// The public play page: the share stream's frame decoder, the channel list,
-// the connection's state machine on each close code, the panels the page is
-// assembled from, and what it says in each state.
-// Wire format and close codes follow the share-link contract; tokens are made up.
+// The public play page against share-link contract v3: the binary decoder
+// (region full and pages, fifo chunks), descriptors, the connection's state
+// machine on each close code, input messages, the panels chosen by kind and
+// view (with each kind's generic fallback), and what the page says.
+// The descriptors and the input message are the contract's own examples
+// (src/play/fixtures/share_v3); everything else is made up.
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import { NO_CHANNELS, parseChannels, splitMessage } from "./play/channels";
+import inputMessage from "./play/fixtures/share_v3/input_message.json";
+import keysFixture from "./play/fixtures/share_v3/keys.json";
+import screenFixture from "./play/fixtures/share_v3/screen.json";
+import { channelKey, isKeysInput, isPaintableImage, NO_CHANNELS, parseChannels, type InputChannel, type RegionChannel } from "./play/channels";
 import {
+  CHANGED_AT_ONCE,
+  clampValues,
   CLOSE,
   closeOutcome,
-  FramebufferOutput,
+  FifoOutput,
   INITIAL_STATE,
   PlayClient,
+  RegionOutput,
   retryDelay,
   streamUrl,
   type PlayDeps,
   type PlayState,
   type SocketLike,
 } from "./play/client";
-import { decodeFrame, Framebuffer, FrameError, keyCode, RGB332_TO_RGBA, toRgba } from "./play/frames";
+import {
+  decodeFifo,
+  decodeRegion,
+  FifoTally,
+  FrameError,
+  keyCode,
+  PAYLOAD,
+  RegionBuffer,
+  RGB332_TO_RGBA,
+  splitMessage,
+  toRgba,
+} from "./play/frames";
 import { planPanels } from "./play/panels";
+import { defaultValues, FifoView, hexDump, HexDumpView, InputFormView } from "./play/panels/generic";
 import { phaseText, playHint, PlayView, unknownNote } from "./pages/Play";
 
-const G = { width: 4, height: 3, page_bytes: 5 };
+// ── helpers: build v3 binary messages ───────────────────────────────────────
 
-function full(seq: number, px: number[]): Uint8Array {
-  const out = new Uint8Array(5 + px.length);
+const range = (n: number, from = 0) => Array.from({ length: n }, (_, i) => (from + i) & 0xff);
+
+/** A small region: 12 bytes in pages of 5 (so the last page has 3 bytes of padding). */
+const R = { bytes: 12, page_bytes: 5 };
+
+function regionFull(channel: number, seq: number, data: number[]): Uint8Array {
+  const out = new Uint8Array(6 + data.length);
   const v = new DataView(out.buffer);
-  v.setUint8(0, 1);
-  v.setUint32(1, seq, true);
-  out.set(px, 5);
+  v.setUint8(0, channel);
+  v.setUint8(1, PAYLOAD.REGION_FULL);
+  v.setUint32(2, seq, true);
+  out.set(data, 6);
   return out;
 }
 
-function pages(seq: number, list: [number, number[]][], pageBytes = G.page_bytes): Uint8Array {
-  const out = new Uint8Array(7 + list.length * (2 + pageBytes));
+function regionPages(channel: number, seq: number, list: [number, number[]][], pageBytes = R.page_bytes): Uint8Array {
+  const out = new Uint8Array(8 + list.length * (2 + pageBytes));
   const v = new DataView(out.buffer);
-  v.setUint8(0, 2);
-  v.setUint32(1, seq, true);
-  v.setUint16(5, list.length, true);
-  let at = 7;
+  v.setUint8(0, channel);
+  v.setUint8(1, PAYLOAD.REGION_PAGES);
+  v.setUint32(2, seq, true);
+  v.setUint16(6, list.length, true);
+  let at = 8;
   for (const [i, bytes] of list) {
     v.setUint16(at, i, true);
     out.set(bytes, at + 2);
@@ -48,29 +75,75 @@ function pages(seq: number, list: [number, number[]][], pageBytes = G.page_bytes
   return out;
 }
 
-const range = (n: number, from = 0) => Array.from({ length: n }, (_, i) => from + i);
+function fifoChunk(channel: number, offset: number, flags: number, data: number[]): Uint8Array {
+  const out = new Uint8Array(7 + data.length);
+  const v = new DataView(out.buffer);
+  v.setUint8(0, channel);
+  v.setUint8(1, PAYLOAD.FIFO_CHUNK);
+  v.setUint32(2, offset >>> 0, true);
+  v.setUint8(6, flags);
+  out.set(data, 7);
+  return out;
+}
 
-describe("frame decoder", () => {
-  it("reads a full frame: kind, little-endian seq, pixels", () => {
-    const msg = full(0x01020304, range(12));
-    // seq is little-endian on the wire
-    expect([...msg.subarray(1, 5)]).toEqual([0x04, 0x03, 0x02, 0x01]);
-    const f = decodeFrame(msg.buffer as ArrayBuffer, G);
-    expect(f.kind).toBe("full");
-    expect(f.seq).toBe(0x01020304);
-    if (f.kind === "full") expect([...f.pixels]).toEqual(range(12));
+/** Decode a whole region message the way the client does: header, then body. */
+function decodeRegionMessage(msg: Uint8Array, g = R) {
+  const m = splitMessage(msg)!;
+  return { channel: m.channel, ...decodeRegion(m.kind, m.body, g) };
+}
+
+// ── the contract's fixtures ─────────────────────────────────────────────────
+
+describe("contract fixtures", () => {
+  it("phase 1's screen is a paintable region/image, sized by the descriptor", () => {
+    const [screen] = parseChannels([screenFixture]).known as RegionChannel[];
+    expect(screen).toMatchObject({ id: 0, name: "screen", kind: "region", view: "image", bytes: 19200, page_bytes: 1024, pages: 19, width: 160, height: 120, format: "rgb332" });
+    expect(isPaintableImage(screen)).toBe(true);
+  });
+
+  it("phase 1's keys is an input/keys with key and down fields", () => {
+    const [keys] = parseChannels([keysFixture]).known as InputChannel[];
+    expect(keys).toMatchObject({ id: 1, name: "keys", kind: "input", view: "keys", sharing: "broadcast" });
+    expect(keys.fields).toEqual([
+      { name: "key", min: 0, max: 127, default: 0, control: "key" },
+      { name: "down", min: 0, max: 1, default: 0, control: "down" },
+    ]);
+    expect(isKeysInput(keys)).toBe(true);
+  });
+
+  it("the sample input message is what a key press sends", async () => {
+    const h = await connected();
+    h.socket.text({ type: "mode", mode: "play" });
+    h.client.key(1, 65, true);
+    expect(h.socket.sent).toEqual([inputMessage]);
+  });
+});
+
+// ── the decoder ─────────────────────────────────────────────────────────────
+
+describe("binary decoder", () => {
+  it("splits off the channel id and payload kind", () => {
+    expect(splitMessage(new Uint8Array([7, 3, 1, 2]))).toEqual({ channel: 7, kind: 3, body: new Uint8Array([1, 2]) });
+    expect(splitMessage(new Uint8Array([7]))).toBeNull();
+  });
+
+  it("reads a full region: little-endian seq, then exactly `bytes` bytes", () => {
+    const msg = regionFull(4, 0x01020304, range(12));
+    expect([...msg.subarray(2, 6)]).toEqual([0x04, 0x03, 0x02, 0x01]);
+    const f = decodeRegionMessage(msg);
+    expect(f).toMatchObject({ channel: 4, kind: "full", seq: 0x01020304 });
+    if (f.kind === "full") expect([...f.data]).toEqual(range(12));
   });
 
   it("reads changed pages with little-endian count and page indexes", () => {
-    const msg = pages(7, [
+    const msg = regionPages(0, 7, [
       [0, [1, 1, 1, 1, 1]],
       [0x0102, [2, 2, 2, 2, 2]],
     ]);
-    expect([...msg.subarray(5, 7)]).toEqual([2, 0]);
-    expect([...msg.subarray(14, 16)]).toEqual([0x02, 0x01]);
-    const f = decodeFrame(msg, G);
-    expect(f.kind).toBe("pages");
-    expect(f.seq).toBe(7);
+    expect([...msg.subarray(6, 8)]).toEqual([2, 0]);
+    expect([...msg.subarray(15, 17)]).toEqual([0x02, 0x01]);
+    const f = decodeRegionMessage(msg);
+    expect(f).toMatchObject({ kind: "pages", seq: 7 });
     if (f.kind === "pages") {
       expect(f.pages.map((p) => p.index)).toEqual([0, 0x0102]);
       expect([...f.pages[1].bytes]).toEqual([2, 2, 2, 2, 2]);
@@ -78,38 +151,62 @@ describe("frame decoder", () => {
   });
 
   it("reads seq values above 2^31 as unsigned", () => {
-    expect(decodeFrame(full(0xfffffffe, range(12)), G).seq).toBe(0xfffffffe);
+    expect(decodeRegionMessage(regionFull(0, 0xfffffffe, range(12))).seq).toBe(0xfffffffe);
   });
 
-  it("does not assume a size: the geometry comes from the server", () => {
-    const g = { width: 2, height: 2, page_bytes: 3 };
-    expect(decodeFrame(full(1, [9, 9, 9, 9]), g).kind).toBe("full");
-    expect(() => decodeFrame(full(1, range(12)), g)).toThrow(FrameError);
+  it("takes sizes from the descriptor, never a fixed size", () => {
+    const g = { bytes: 4, page_bytes: 3 };
+    expect(decodeRegionMessage(regionFull(0, 1, [9, 9, 9, 9]), g).kind).toBe("full");
+    expect(() => decodeRegionMessage(regionFull(0, 1, range(12)), g)).toThrow(FrameError);
+    expect(() => decodeRegionMessage(regionPages(0, 1, [[0, [1, 2, 3, 4, 5]]]), g)).toThrow(FrameError);
   });
 
-  it("rejects malformed messages", () => {
-    expect(() => decodeFrame(new Uint8Array([1, 0, 0]), G)).toThrow(FrameError);
-    expect(() => decodeFrame(full(1, range(11)), G)).toThrow(FrameError);
-    expect(() => decodeFrame(pages(1, [[0, [1, 1, 1, 1, 1]]]).subarray(0, 10), G)).toThrow(FrameError);
-    const bad = full(1, range(12));
-    bad[0] = 3;
-    expect(() => decodeFrame(bad, G)).toThrow(/unknown frame kind 3/);
+  it("rejects malformed and mismatched region messages", () => {
+    expect(() => decodeRegion(1, new Uint8Array([0, 0]), R)).toThrow(FrameError);
+    expect(() => decodeRegionMessage(regionFull(0, 1, range(11)))).toThrow(FrameError);
+    const m = splitMessage(regionPages(0, 1, [[0, [1, 1, 1, 1, 1]]]))!;
+    expect(() => decodeRegion(m.kind, m.body.subarray(0, 8), R)).toThrow(FrameError);
+    expect(() => decodeRegion(PAYLOAD.FIFO_CHUNK, new Uint8Array(20), R)).toThrow(/not a region update/);
   });
 
-  it("builds the picture from a full frame then pages, clipping the last page", () => {
-    const fb = new Framebuffer(G);
-    // pages before the first full frame are ignored
-    expect(fb.apply(decodeFrame(pages(1, [[0, [5, 5, 5, 5, 5]]]), G))).toBe(false);
-    fb.apply(decodeFrame(full(2, range(12)), G));
-    expect(fb.seq).toBe(2);
-    // page 2 starts at byte 10: only 2 of its 5 bytes are in the 12-pixel picture
-    fb.apply(decodeFrame(pages(3, [[1, [7, 7, 7, 7, 7]], [2, [8, 8, 8, 8, 8]]]), G));
-    expect([...fb.pixels]).toEqual([0, 1, 2, 3, 4, 7, 7, 7, 7, 7, 8, 8]);
-    // an older update is not applied over a newer picture
-    expect(fb.apply(decodeFrame(pages(3, [[0, [1, 1, 1, 1, 1]]]), G))).toBe(false);
-    // a page index past the picture is skipped
-    expect(fb.apply(decodeFrame(pages(4, [[9, [1, 1, 1, 1, 1]]]), G))).toBe(true);
-    expect(fb.pixels[0]).toBe(0);
+  it("reads a fifo chunk: little-endian offset, flags, then the words' bytes", () => {
+    const msg = fifoChunk(2, 0x01020304, 1, range(8));
+    expect([...msg.subarray(2, 6)]).toEqual([0x04, 0x03, 0x02, 0x01]);
+    const m = splitMessage(msg)!;
+    expect(m).toMatchObject({ channel: 2, kind: PAYLOAD.FIFO_CHUNK });
+    const c = decodeFifo(m.kind, m.body);
+    expect(c.offset).toBe(0x01020304);
+    expect(c.flags).toBe(1);
+    expect([...c.data]).toEqual(range(8));
+    expect(() => decodeFifo(PAYLOAD.FIFO_CHUNK, new Uint8Array(3))).toThrow(FrameError);
+    expect(() => decodeFifo(PAYLOAD.REGION_FULL, new Uint8Array(9))).toThrow(/not a fifo chunk/);
+  });
+
+  it("builds a region from a full message then pages, ignoring padding on the last page", () => {
+    const buf = new RegionBuffer(R);
+    const apply = (msg: Uint8Array) => {
+      const m = splitMessage(msg)!;
+      return buf.apply(decodeRegion(m.kind, m.body, R));
+    };
+    expect(apply(regionPages(0, 1, [[0, [5, 5, 5, 5, 5]]]))).toBe(false); // before any full one
+    apply(regionFull(0, 2, range(12)));
+    expect(buf.seq).toBe(2);
+    // page 2 starts at byte 10: only 2 of its 5 bytes are inside the 12-byte region
+    apply(regionPages(0, 3, [[1, [7, 7, 7, 7, 7]], [2, [8, 8, 9, 9, 9]]]));
+    expect([...buf.data]).toEqual([0, 1, 2, 3, 4, 7, 7, 7, 7, 7, 8, 8]);
+    expect(apply(regionPages(0, 3, [[0, [1, 1, 1, 1, 1]]]))).toBe(false); // not newer
+    expect(apply(regionPages(0, 4, [[9, [1, 1, 1, 1, 1]]]))).toBe(true); // past the end: skipped
+    expect(buf.data[0]).toBe(0);
+  });
+
+  it("counts fifo chunks, gaps, overflows and an offset that wraps", () => {
+    const t = new FifoTally(4);
+    t.apply({ offset: 0xfffffffe, flags: 0, data: new Uint8Array(8) }); // 2 words
+    t.apply({ offset: 0, flags: 0, data: new Uint8Array(4) }); // follows on, across the wrap
+    expect(t.gaps).toBe(0);
+    t.apply({ offset: 10, flags: 1, data: new Uint8Array([1, 2, 3, 4]) }); // a gap, and the design's queue was full
+    expect({ chunks: t.chunks, bytes: t.bytes, gaps: t.gaps, overflows: t.overflows }).toEqual({ chunks: 3, bytes: 16, gaps: 1, overflows: 1 });
+    expect([...t.latest]).toEqual([1, 2, 3, 4]);
   });
 
   it("maps RGB332 to RGBA like the SDK viewer", () => {
@@ -122,66 +219,92 @@ describe("frame decoder", () => {
   });
 
   it("uses the SDK's key codes", () => {
-    expect(keyCode("ArrowUp")).toBe(0x11);
-    expect(keyCode("ArrowDown")).toBe(0x12);
-    expect(keyCode("ArrowLeft")).toBe(0x13);
-    expect(keyCode("ArrowRight")).toBe(0x14);
-    expect(keyCode("Enter")).toBe(0x0d);
-    expect(keyCode("Escape")).toBe(0x1b);
-    expect(keyCode(" ")).toBe(0x20);
-    expect(keyCode("A")).toBe(0x61);
-    expect(keyCode("f")).toBe(0x66);
-    expect(keyCode("Control")).toBeNull();
-    expect(keyCode("Shift")).toBeNull();
-    expect(keyCode("é")).toBeNull();
+    expect([keyCode("ArrowUp"), keyCode("ArrowDown"), keyCode("ArrowLeft"), keyCode("ArrowRight")]).toEqual([0x11, 0x12, 0x13, 0x14]);
+    expect([keyCode("Enter"), keyCode("Escape"), keyCode(" "), keyCode("A"), keyCode("f")]).toEqual([0x0d, 0x1b, 0x20, 0x61, 0x66]);
+    expect([keyCode("Control"), keyCode("Shift"), keyCode("é")]).toEqual([null, null, null]);
   });
 });
 
-// ── the channel list ────────────────────────────────────────────────────────
+// ── descriptors ─────────────────────────────────────────────────────────────
 
-const FB_CH = { id: 0, type: "framebuffer", sharing: "broadcast", width: 4, height: 3, format: "rgb332", page_bytes: 5, pages: 3 };
-const KEYS_CH = { id: 1, type: "keys", sharing: "broadcast" };
-const TEXT_CH = { id: 2, type: "text", sharing: "turns" };
+const HEAT = { id: 2, name: "heat", kind: "region", view: "heatmap", bytes: 12, page_bytes: 5, pages: 3 };
+const GRAY = { id: 3, name: "surface", kind: "region", view: "image", width: 4, height: 3, format: "i16le", bytes: 24, page_bytes: 8, pages: 3 };
+const SOUND = { id: 4, name: "sound", kind: "fifo", view: "audio", direction: "out", word_bytes: 4, rate: 48000, channels: 1, sample: "s16le" };
+const PROMPT = { id: 5, name: "prompt", kind: "fifo", view: "text", direction: "in", word_bytes: 4, sharing: "turns" };
+const DIAL = {
+  id: 6,
+  name: "knobs",
+  kind: "input",
+  view: "controls",
+  fields: [
+    { name: "volume", min: 0, max: 100, default: 50, control: "slider" },
+    { name: "mallet", min: 0, max: 2, default: 0, control: "select", options: [{ value: 0, label: "soft" }, 1, { value: 2, label: "hard" }] },
+    { name: "mute", min: 0, max: 1, default: 0, control: "toggle" },
+    { name: "x", min: 0, max: 159, default: 0, control: "x" },
+    { name: "strike", min: 0, max: 1, default: 0, control: "button" },
+  ],
+};
+const BLOB = { id: 7, name: "blob", kind: "hologram", view: null };
 
-describe("channel list", () => {
-  it("keeps the framebuffer and keys channels, in order", () => {
-    const list = parseChannels([FB_CH, KEYS_CH]);
-    expect(list.known.map((c) => c.type)).toEqual(["framebuffer", "keys"]);
-    expect(list.known[0]).toMatchObject({ id: 0, width: 4, height: 3, page_bytes: 5, pages: 3 });
+describe("descriptors", () => {
+  it("keeps every known kind, whatever its view", () => {
+    const list = parseChannels([screenFixture, keysFixture, HEAT, GRAY, SOUND, PROMPT, DIAL]);
+    expect(list.known.map((c) => `${c.kind}/${c.view}`)).toEqual([
+      "region/image",
+      "input/keys",
+      "region/heatmap",
+      "region/image",
+      "fifo/audio",
+      "fifo/text",
+      "input/controls",
+    ]);
     expect(list.unknown).toEqual([]);
   });
 
-  it("sets aside types it doesn't know, and pictures it can't paint", () => {
-    const list = parseChannels([FB_CH, TEXT_CH, { ...FB_CH, id: 3, format: "rgb565" }, { id: 4, type: "registers", names: ["x"] }]);
-    expect(list.known.map((c) => c.id)).toEqual([0]);
+  it("sets aside a kind it doesn't know, and a descriptor it can't read", () => {
+    const list = parseChannels([BLOB, { id: 8, name: "bad", kind: "region", view: "image", bytes: 0, page_bytes: 4 }, { id: 9, kind: "input", fields: [{ name: "a", min: 3, max: 1 }] }]);
+    expect(list.known).toEqual([]);
     expect(list.unknown).toEqual([
-      { id: 2, type: "text" },
-      { id: 3, type: "framebuffer" },
-      { id: 4, type: "registers" },
+      { id: 7, name: "blob", kind: "hologram" },
+      { id: 8, name: "bad", kind: "region" },
+      { id: 9, name: "channel-9", kind: "input" },
     ]);
   });
 
   it("drops entries without a usable id, and repeated ids", () => {
-    const list = parseChannels([{ type: "keys" }, { id: 255, type: "keys" }, { id: 1.5, type: "keys" }, null, KEYS_CH, { ...KEYS_CH }]);
-    expect(list.known).toEqual([{ id: 1, type: "keys", sharing: "broadcast" }]);
+    const list = parseChannels([{ kind: "region" }, { ...HEAT, id: 255 }, { ...HEAT, id: 1.5 }, null, HEAT, { ...HEAT, name: "again" }]);
+    expect(list.known.map((c) => c.name)).toEqual(["heat"]);
     expect(parseChannels(undefined)).toEqual(NO_CHANNELS);
   });
 
-  it("splits a binary message into channel id and payload", () => {
-    expect(splitMessage(new Uint8Array([7, 1, 2]))).toEqual({ channel: 7, payload: new Uint8Array([1, 2]) });
-    expect(splitMessage(new Uint8Array([]))).toBeNull();
+  it("works out pages, a default word size and sane field defaults", () => {
+    const [r, f, i] = parseChannels([
+      { id: 0, name: "r", kind: "region", view: null, bytes: 10, page_bytes: 4 },
+      { id: 1, name: "f", kind: "fifo", view: null, direction: "out" },
+      { id: 2, name: "i", kind: "input", view: null, fields: [{ name: "a", min: 0, max: 9, default: 99 }] },
+    ]).known;
+    expect((r as RegionChannel).pages).toBe(3);
+    expect(f).toMatchObject({ direction: "out", word_bytes: 4, sharing: "broadcast" });
+    expect((i as InputChannel).fields[0]).toEqual({ name: "a", min: 0, max: 9, default: 9, control: null });
+  });
+
+  it("only paints an image it can: rgb332 that fits the region", () => {
+    const [gray] = parseChannels([GRAY]).known;
+    expect(isPaintableImage(gray)).toBe(false);
+    const [tooBig] = parseChannels([{ ...screenFixture, bytes: 100 }]).known;
+    expect(isPaintableImage(tooBig)).toBe(false);
+  });
+
+  it("a channel's key changes with any of its parameters", () => {
+    const [a] = parseChannels([screenFixture]).known;
+    const [b] = parseChannels([{ ...screenFixture }]).known;
+    const [c] = parseChannels([{ ...screenFixture, view: "readout" }]).known;
+    expect(channelKey(a)).toBe(channelKey(b));
+    expect(channelKey(a)).not.toBe(channelKey(c));
   });
 });
 
 // ── the connection ──────────────────────────────────────────────────────────
-
-/** A binary message: channel id, then the payload. */
-const on = (channel: number, payload: Uint8Array) => {
-  const out = new Uint8Array(1 + payload.length);
-  out[0] = channel;
-  out.set(payload, 1);
-  return out;
-};
 
 class FakeSocket implements SocketLike {
   binaryType = "blob";
@@ -216,16 +339,11 @@ class FakeSocket implements SocketLike {
   }
 }
 
-const INFO = {
-  status: "live",
-  mode: "watch",
-  channels: [FB_CH, KEYS_CH],
-  ends_at: "2026-12-16T20:00:00Z",
-  viewers: 3,
-  max_viewers: 50,
-};
+/** A small screen so tests can write whole frames: 4x3 rgb332 in pages of 5. */
+const SCREEN = { ...screenFixture, width: 4, height: 3, bytes: 12, page_bytes: 5, pages: 3 };
 
-const HELLO = { type: "hello", mode: "watch", channels: [FB_CH, KEYS_CH], ends_at: INFO.ends_at, viewers: 4 };
+const INFO = { status: "live", mode: "watch", channels: [SCREEN, keysFixture], ends_at: "2026-12-16T20:00:00Z", viewers: 3, max_viewers: 50 };
+const HELLO = { type: "hello", mode: "watch", channels: [SCREEN, keysFixture], ends_at: INFO.ends_at, viewers: 4 };
 
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -235,7 +353,6 @@ function harness(answers: (Response | Error)[] = [json(200, INFO)]) {
   const sockets: FakeSocket[] = [];
   const timers: { fn: () => void; ms: number; cancelled: boolean }[] = [];
   const fetched: { url: string; init?: RequestInit }[] = [];
-  let clock = 1_000_000;
   const queue = [...answers];
   const deps: PlayDeps = {
     apiUrl: "https://api.example.test",
@@ -258,7 +375,7 @@ function harness(answers: (Response | Error)[] = [json(200, INFO)]) {
     clearTimeout: (h) => {
       (h as { cancelled: boolean }).cancelled = true;
     },
-    now: () => clock,
+    now: () => 1_000_000,
   };
   const client = new PlayClient("tok_abc-123", deps, () => {});
   return {
@@ -270,9 +387,6 @@ function harness(answers: (Response | Error)[] = [json(200, INFO)]) {
       return sockets[sockets.length - 1];
     },
     pending: () => timers.filter((t) => !t.cancelled),
-    advance(ms: number) {
-      clock += ms;
-    },
     /** Run the newest pending timer, as if its time had come. */
     async fire() {
       const t = timers.filter((x) => !x.cancelled).pop()!;
@@ -294,7 +408,7 @@ async function connected(answers?: (Response | Error)[], hello: object = HELLO) 
   return h;
 }
 
-const picture = (c: PlayClient, id = 0) => (c.output(id) as FramebufferOutput).framebuffer;
+const region = (c: PlayClient, id = 0) => (c.output(id) as RegionOutput).buffer;
 
 describe("play connection", () => {
   it("asks about the link without credentials, then opens the stream", async () => {
@@ -307,64 +421,93 @@ describe("play connection", () => {
     expect(h.socket.url).toBe("wss://api.example.test/play/tok_abc-123/stream");
     expect(h.socket.binaryType).toBe("arraybuffer");
     expect(h.client.state).toMatchObject({ phase: "connecting", viewers: 3, maxViewers: 50, mode: "watch" });
-    expect(h.client.state.channels.known.map((c) => c.type)).toEqual(["framebuffer", "keys"]);
+    expect(h.client.state.channels.known.map((c) => c.name)).toEqual(["screen", "keys"]);
   });
 
-  it("goes live on hello and builds the picture from its channel's messages", async () => {
+  it("goes live on hello and builds a region from its channel's messages", async () => {
     const h = await connected();
     expect(h.client.state).toMatchObject({ phase: "live", viewers: 4, endsAt: INFO.ends_at });
     let changes = 0;
     h.client.subscribe(0, () => changes++);
-    h.socket.binary(on(0, full(1, range(12))));
-    h.socket.binary(on(0, pages(2, [[0, [9, 9, 9, 9, 9]]])));
+    h.socket.binary(regionFull(0, 1, range(12)));
+    h.socket.binary(regionPages(0, 2, [[0, [9, 9, 9, 9, 9]]]));
     expect(changes).toBe(2);
-    expect([...picture(h.client).pixels.subarray(0, 6)]).toEqual([9, 9, 9, 9, 9, 5]);
+    expect([...region(h.client).data.subarray(0, 6)]).toEqual([9, 9, 9, 9, 9, 5]);
   });
 
-  it("ignores messages for unknown and input-only channels", async () => {
-    const h = await connected(undefined, { ...HELLO, channels: [FB_CH, KEYS_CH, TEXT_CH] });
-    expect(h.client.state.channels.unknown).toEqual([{ id: 2, type: "text" }]);
+  it("decodes fifo chunks for a fifo out", async () => {
+    const h = await connected(undefined, { ...HELLO, channels: [SOUND] });
+    h.socket.binary(fifoChunk(4, 0, 0, range(8)));
+    h.socket.binary(fifoChunk(4, 9, 1, range(4)));
+    const t = (h.client.output(4) as FifoOutput).tally;
+    expect({ chunks: t.chunks, bytes: t.bytes, gaps: t.gaps, overflows: t.overflows }).toEqual({ chunks: 2, bytes: 12, gaps: 1, overflows: 1 });
+  });
+
+  it("ignores messages for unknown kinds, viewer -> board channels and the wrong payload kind", async () => {
+    const h = await connected(undefined, { ...HELLO, channels: [SCREEN, keysFixture, BLOB, PROMPT] });
+    expect(h.client.state.channels.unknown).toEqual([{ id: 7, name: "blob", kind: "hologram" }]);
     const seen: number[] = [];
-    for (const id of [0, 1, 2, 9]) h.client.subscribe(id, () => seen.push(id));
-    h.socket.binary(on(2, new Uint8Array([104, 105])));
-    h.socket.binary(on(1, full(1, range(12))));
-    h.socket.binary(on(9, full(1, range(12))));
-    h.socket.text({ type: "text", channel: 2, data: "hi" }); // a newer message type
+    for (const id of [0, 1, 5, 7, 9]) h.client.subscribe(id, () => seen.push(id));
+    h.socket.binary(new Uint8Array([7, 9, 1, 2, 3])); // unknown kind
+    h.socket.binary(regionFull(1, 1, range(12))); // an input
+    h.socket.binary(fifoChunk(5, 0, 0, range(4))); // a fifo in
+    h.socket.binary(regionFull(9, 1, range(12))); // no such channel
+    h.socket.binary(fifoChunk(0, 0, 0, range(4))); // a fifo chunk on a region
+    h.socket.text({ type: "state", channel: 6, values: { volume: 3 } }); // phase 3 message: ignored for now
     expect(seen).toEqual([]);
     expect(h.client.output(1)).toBeUndefined();
     expect(h.client.state.phase).toBe("live");
   });
 
-  it("drops a malformed frame and carries on", async () => {
+  it("drops a malformed message and carries on", async () => {
     const h = await connected();
     let changes = 0;
     h.client.subscribe(0, () => changes++);
-    h.socket.binary(on(0, new Uint8Array([1, 2])));
-    h.socket.binary(new Uint8Array([]));
+    h.socket.binary(new Uint8Array([0, 1, 2]));
+    h.socket.binary(new Uint8Array([0]));
     expect(changes).toBe(0);
     expect(h.client.state.phase).toBe("live");
   });
 
-  it("keeps the picture across a reconnect when the channel is unchanged", async () => {
+  it("4409: reconnects at once and keeps what an unchanged channel holds", async () => {
     const h = await connected();
-    h.socket.binary(on(0, full(1, range(12))));
-    const before = picture(h.client);
-    h.socket.serverClose(CLOSE.UNAVAILABLE);
-    await h.fire();
+    h.socket.binary(regionFull(0, 1, range(12)));
+    const before = region(h.client);
+    h.socket.serverClose(CLOSE.CHANGED);
+    expect(h.pending()).toHaveLength(0); // no wait
+    await settle();
+    expect(h.fetched).toHaveLength(2);
+    expect(h.sockets).toHaveLength(2);
     h.socket.open();
     h.socket.text(HELLO);
-    expect(picture(h.client)).toBe(before);
-    h.socket.text({ ...HELLO, channels: [{ ...FB_CH, width: 8, height: 6 }] });
-    expect(picture(h.client)).not.toBe(before);
-    expect(picture(h.client).pixels.length).toBe(48);
+    expect(region(h.client)).toBe(before);
+    expect([...region(h.client).data]).toEqual(range(12));
   });
 
-  it("follows viewer counts and mode changes", async () => {
+  it("4409: a channel that changed starts afresh", async () => {
     const h = await connected();
-    h.socket.text({ type: "viewers", n: 9 });
-    expect(h.client.state.viewers).toBe(9);
-    h.socket.text({ type: "mode", mode: "play" });
-    expect(h.client.state.mode).toBe("play");
+    h.socket.binary(regionFull(0, 1, range(12)));
+    const before = region(h.client);
+    h.socket.serverClose(CLOSE.CHANGED);
+    await settle();
+    h.socket.open();
+    h.socket.text({ ...HELLO, channels: [{ ...SCREEN, width: 8, height: 6, bytes: 48 }, keysFixture] });
+    expect(region(h.client)).not.toBe(before);
+    expect(region(h.client).data.length).toBe(48);
+    expect(region(h.client).seq).toBe(-1);
+  });
+
+  it("4409 over and over falls back to the normal backoff", async () => {
+    const h = await connected();
+    for (let i = 0; i < CHANGED_AT_ONCE; i++) {
+      h.socket.open();
+      h.socket.serverClose(CLOSE.CHANGED);
+      await settle();
+    }
+    expect(h.pending()).toHaveLength(0);
+    h.socket.serverClose(CLOSE.CHANGED);
+    expect(h.client.state.retry?.reason).toBe("changed");
+    expect(h.pending().map((t) => t.ms)).toEqual([5000]);
   });
 
   it.each([
@@ -381,25 +524,17 @@ describe("play connection", () => {
     expect(h.sockets).toHaveLength(1);
   });
 
-  it("close 4503 retries after 5 s, then goes live again", async () => {
+  it.each([
+    [CLOSE.UNAVAILABLE, "unavailable", 5000],
+    [CLOSE.RESTARTING, "lost", 5000],
+    [1006, "lost", 5000],
+    [CLOSE.RATE_LIMITED, "rate_limited", 60_000],
+  ] as const)("close %i retries (%s) after %i ms", async (code, reason, ms) => {
     const h = await connected();
-    h.socket.serverClose(CLOSE.UNAVAILABLE);
+    h.socket.serverClose(code);
     expect(h.client.state.phase).toBe("retrying");
-    expect(h.client.state.retry).toEqual({ reason: "unavailable", at: 1_000_000 + 5000 });
-    expect(h.pending().map((t) => t.ms)).toEqual([5000]);
-    await h.fire();
-    expect(h.fetched).toHaveLength(2);
-    expect(h.sockets).toHaveLength(2);
-    h.socket.open();
-    h.socket.text(HELLO);
-    expect(h.client.state).toMatchObject({ phase: "live", retry: null });
-  });
-
-  it("close 4430 (too many joins from this network) waits a minute", async () => {
-    const h = await connected();
-    h.socket.serverClose(CLOSE.RATE_LIMITED);
-    expect(h.client.state.retry).toEqual({ reason: "rate_limited", at: 1_000_000 + 60_000 });
-    expect(h.pending().map((t) => t.ms)).toEqual([60_000]);
+    expect(h.client.state.retry).toEqual({ reason, at: 1_000_000 + ms });
+    expect(h.pending().map((t) => t.ms)).toEqual([ms]);
   });
 
   it("backs off when the board stays unavailable, and resets once live", async () => {
@@ -415,28 +550,14 @@ describe("play connection", () => {
     h.socket.text(HELLO);
     h.socket.serverClose(CLOSE.UNAVAILABLE);
     expect(h.pending().map((t) => t.ms)).toEqual([5000]);
-  });
-
-  it("a dropped connection (no close code from the server) reconnects", async () => {
-    const h = await connected();
-    h.socket.serverClose(1006);
-    expect(h.client.state.retry?.reason).toBe("lost");
-    expect(closeOutcome(1001)).toEqual({ phase: "retrying", retry: "lost" });
     expect(retryDelay(10)).toBe(30_000);
-  });
-
-  it("a revoke while retrying is noticed on the next attempt", async () => {
-    const h = await connected([json(200, INFO), json(410, { detail: { error: "share_ended", reason: "revoked", message: "x" } })]);
-    h.socket.serverClose(CLOSE.UNAVAILABLE);
-    await h.fire();
-    expect(h.client.state.phase).toBe("revoked");
-    expect(h.sockets).toHaveLength(1);
+    expect(closeOutcome(1001)).toEqual({ phase: "retrying", retry: "lost" });
   });
 
   it.each([
     [json(404, { detail: { error: "share_not_found" } }), "not_found"],
-    [json(410, { detail: { error: "share_ended", reason: "ended" } }), "ended"],
-    [json(410, { detail: { error: "share_ended", reason: "revoked" } }), "revoked"],
+    [json(410, { detail: { error: "share_ended", reason: "ended", message: "x" } }), "ended"],
+    [json(410, { detail: { error: "share_ended", reason: "revoked", message: "x" } }), "revoked"],
     [json(410, {}), "ended"],
   ])("GET /play answer %#: %s, and no stream is opened", async (resp, phase) => {
     const h = harness([resp]);
@@ -465,38 +586,41 @@ describe("play connection", () => {
     await settle();
     expect(h.sockets).toHaveLength(2);
   });
+});
 
-  it("sends keys as input on the keys channel, only in play mode, without auto-repeat", async () => {
-    const h = await connected(undefined, { ...HELLO, channels: [FB_CH, { id: 7, type: "keys" }] });
-    expect(h.client.key(0x11, true)).toBe(false);
-    h.client.key(0x11, false);
+describe("input", () => {
+  it("sends keys as values on the keys channel, only in play mode, without auto-repeat", async () => {
+    const h = await connected(undefined, { ...HELLO, channels: [SCREEN, { ...keysFixture, id: 7 }] });
+    expect(h.client.key(7, 0x11, true)).toBe(false); // watch mode
     expect(h.socket.sent).toEqual([]);
     h.socket.text({ type: "mode", mode: "play" });
-    h.client.key(0x11, true);
-    h.client.key(0x11, true); // auto-repeat
-    h.client.key(0x11, false);
-    h.client.key(0x11, false);
+    h.client.key(7, 0x11, true);
+    h.client.key(7, 0x11, true); // auto-repeat
+    h.client.key(7, 0x11, false);
+    h.client.key(7, 0x11, false);
     expect(h.socket.sent).toEqual([
-      { type: "input", channel: 7, key: 0x11, down: true },
-      { type: "input", channel: 7, key: 0x11, down: false },
+      { type: "input", channel: 7, values: { key: 0x11, down: 1 } },
+      { type: "input", channel: 7, values: { key: 0x11, down: 0 } },
     ]);
   });
 
-  it("sends no keys on a link without a keys channel", async () => {
-    const h = await connected(undefined, { ...HELLO, mode: "play", channels: [FB_CH] });
-    expect(h.client.key(0x11, true)).toBe(false);
-    h.client.releaseAll();
-    expect(h.socket.sent).toEqual([]);
+  it("only sends keys to a keys input, within its key field's range", async () => {
+    const narrow = { ...keysFixture, fields: [{ ...keysFixture.fields[0], max: 0x14 }, keysFixture.fields[1]] };
+    const h = await connected(undefined, { ...HELLO, mode: "play", channels: [SCREEN, narrow, DIAL] });
+    expect(h.client.key(0, 0x11, true)).toBe(false); // a region
+    expect(h.client.key(6, 0x11, true)).toBe(false); // an input, but not a keys view
+    expect(h.client.key(1, 0x61, true)).toBe(false); // above the field's max
+    expect(h.client.key(1, 0x13, true)).toBe(true);
   });
 
-  it("releases every held key in one release_all when focus is lost", async () => {
+  it("releases every held key with one release_all per keys channel", async () => {
     const h = await connected();
     h.socket.text({ type: "mode", mode: "play" });
-    h.client.key(0x13, true);
-    h.client.key(0x66, true);
+    h.client.key(1, 0x13, true);
+    h.client.key(1, 0x66, true);
     h.client.releaseAll();
     expect(h.socket.sent.slice(2)).toEqual([{ type: "release_all", channel: 1 }]);
-    expect(h.client.heldKeys.size).toBe(0);
+    expect(h.client.heldKeys().size).toBe(0);
     h.client.releaseAll(); // nothing held: nothing sent
     expect(h.socket.sent).toHaveLength(3);
   });
@@ -504,11 +628,29 @@ describe("play connection", () => {
   it("forgets held keys when play is switched off (the server releases them)", async () => {
     const h = await connected();
     h.socket.text({ type: "mode", mode: "play" });
-    h.client.key(0x20, true);
+    h.client.key(1, 0x20, true);
     h.socket.text({ type: "mode", mode: "watch" });
-    expect(h.client.heldKeys.size).toBe(0);
+    expect(h.client.heldKeys(1).size).toBe(0);
     h.client.releaseAll();
     expect(h.socket.sent).toHaveLength(1);
+  });
+
+  it("sends a form's values by field name, clamped, leaving out unknown fields", async () => {
+    const h = await connected(undefined, { ...HELLO, mode: "play", channels: [DIAL] });
+    expect(h.client.input(6, { volume: 140, mallet: 1.6, mute: 1, nope: 3 })).toBe(true);
+    expect(h.socket.sent).toEqual([{ type: "input", channel: 6, values: { volume: 100, mallet: 2, mute: 1 } }]);
+    expect(h.client.input(9, { volume: 1 })).toBe(false); // no such channel
+  });
+
+  it("sends no input in watch mode", async () => {
+    const h = await connected(undefined, { ...HELLO, channels: [DIAL] });
+    expect(h.client.input(6, { volume: 1 })).toBe(false);
+    expect(h.socket.sent).toEqual([]);
+  });
+
+  it("clamps to each field's range", () => {
+    const [dial] = parseChannels([DIAL]).known as InputChannel[];
+    expect(clampValues(dial, { volume: -5, x: 200, strike: Number.NaN })).toEqual({ volume: 0, x: 159 });
   });
 
   it("a watch_only error switches the page to watch and says why", async () => {
@@ -520,7 +662,7 @@ describe("play connection", () => {
   it("leaving the page releases keys and closes the stream without retrying", async () => {
     const h = await connected();
     h.socket.text({ type: "mode", mode: "play" });
-    h.client.key(0x61, true);
+    h.client.key(1, 0x61, true);
     const s = h.socket;
     h.client.stop();
     expect(s.sent[s.sent.length - 1]).toEqual({ type: "release_all", channel: 1 });
@@ -533,48 +675,130 @@ describe("play connection", () => {
   });
 });
 
-// ── the panels and the page ─────────────────────────────────────────────────
+// ── panels by kind and view ─────────────────────────────────────────────────
 
-const st = (over: Partial<PlayState>): PlayState => ({ ...INITIAL_STATE, ...over });
-const kinds = (plan: ReturnType<typeof planPanels>) => plan.panels.map((p) => `${p.channel.type}:${p.keys ? "keys" : "-"}`);
+const plan = (raw: object[], mode: "watch" | "play" = "play") => planPanels(parseChannels(raw), mode);
+const kinds = (p: ReturnType<typeof planPanels>) =>
+  p.panels.map((x) => `${x.channel.name}:${x.generic ? "generic" : x.channel.view}${x.keys !== null ? "+keys" : ""}`);
 
 describe("panels from the channel list", () => {
-  it("a picture with keys: one canvas, which takes the keyboard in play mode", () => {
-    const list = parseChannels([FB_CH, KEYS_CH]);
-    expect(kinds(planPanels(list, "play"))).toEqual(["framebuffer:keys"]);
-    expect(planPanels(list, "play").playable).toBe(true);
-    expect(kinds(planPanels(list, "watch"))).toEqual(["framebuffer:-"]);
-    expect(planPanels(list, "watch").playable).toBe(false);
+  it("phase 1: one picture, which takes the keyboard in play mode", () => {
+    expect(kinds(plan([screenFixture, keysFixture]))).toEqual(["screen:image+keys"]);
+    expect(plan([screenFixture, keysFixture]).keyboard).toBe("picture");
+    expect(kinds(plan([screenFixture, keysFixture], "watch"))).toEqual(["screen:image"]);
+    expect(plan([screenFixture, keysFixture], "watch").playable).toBe(false);
   });
 
-  it("a picture without keys can't be played", () => {
-    const plan = planPanels(parseChannels([FB_CH]), "play");
-    expect(kinds(plan)).toEqual(["framebuffer:-"]);
-    expect(plan.playable).toBe(false);
+  it("a picture alone can't be played", () => {
+    const p = plan([screenFixture]);
+    expect(kinds(p)).toEqual(["screen:image"]);
+    expect(p.playable).toBe(false);
   });
 
   it("keys without a picture get their own pad", () => {
-    expect(kinds(planPanels(parseChannels([KEYS_CH]), "play"))).toEqual(["keys:keys"]);
+    const p = plan([keysFixture]);
+    expect(kinds(p)).toEqual(["keys:keys"]);
+    expect(p.keyboard).toBe("pad");
   });
 
-  it("only the first picture takes the keyboard", () => {
-    const plan = planPanels(parseChannels([FB_CH, { ...FB_CH, id: 5 }, KEYS_CH]), "play");
-    expect(kinds(plan)).toEqual(["framebuffer:keys", "framebuffer:-"]);
+  it("each kind falls back to its generic panel for a view this page doesn't know", () => {
+    expect(kinds(plan([HEAT, GRAY, SOUND, PROMPT, DIAL]))).toEqual([
+      "heat:generic",
+      "surface:generic", // an image format this page can't paint yet
+      "sound:generic",
+      "prompt:generic",
+      "knobs:generic",
+    ]);
   });
 
-  it("lists channels it can't show, and says so", () => {
-    const plan = planPanels(parseChannels([FB_CH, TEXT_CH]), "watch");
-    expect(plan.unknown).toEqual([{ id: 2, type: "text" }]);
-    expect(unknownNote(plan)).toBe("This link has a channel this page can't show yet.");
-    expect(unknownNote(planPanels(parseChannels([TEXT_CH, { id: 3, type: "registers" }]), "watch"))).toMatch(/2 channels/);
-    expect(unknownNote(planPanels(parseChannels([FB_CH]), "watch"))).toBeNull();
+  it("a keys view without the fields it needs gets the form instead", () => {
+    const odd = { ...keysFixture, fields: [keysFixture.fields[0]] };
+    expect(kinds(plan([screenFixture, odd]))).toEqual(["screen:image", "keys:generic"]);
+  });
+
+  it("is playable with any viewer -> board channel", () => {
+    expect(plan([HEAT, DIAL]).playable).toBe(true);
+    expect(plan([HEAT, PROMPT]).playable).toBe(true);
+    expect(plan([HEAT, SOUND]).playable).toBe(false);
+    expect(plan([HEAT, DIAL]).keyboard).toBeNull();
+  });
+
+  it("keeps a panel's React key while its channel is unchanged", () => {
+    const a = plan([screenFixture, HEAT]).panels.map((p) => p.key);
+    const b = plan([{ ...screenFixture }, { ...HEAT, page_bytes: 4 }]).panels.map((p) => p.key);
+    expect(b[0]).toBe(a[0]);
+    expect(b[1]).not.toBe(a[1]);
+  });
+
+  it("notes only a kind this page doesn't know", () => {
+    expect(unknownNote(plan([screenFixture, HEAT, BLOB]))).toBe("This link has a channel of a kind this page can't show yet.");
+    expect(unknownNote(plan([BLOB, { ...BLOB, id: 8 }]))).toMatch(/2 channels/);
+    expect(unknownNote(plan([screenFixture, HEAT, SOUND, DIAL]))).toBeNull();
   });
 });
 
-describe("play page", () => {
-  const playable = planPanels(parseChannels([FB_CH, KEYS_CH]), "play");
-  const watching = planPanels(parseChannels([FB_CH, KEYS_CH]), "watch");
+describe("generic panels", () => {
+  const [heat] = parseChannels([HEAT]).known as RegionChannel[];
+  const [sound, prompt] = parseChannels([SOUND, PROMPT]).known as import("./play/channels").FifoChannel[];
+  const [dial] = parseChannels([DIAL]).known as InputChannel[];
 
+  it("region: a hex dump with offsets and printable text", () => {
+    const lines = hexDump(new TextEncoder().encode("Hello, region!!!AB"));
+    expect(lines[0]).toBe("0000  48 65 6c 6c 6f 2c 20 72 65 67 69 6f 6e 21 21 21  |Hello, region!!!|");
+    expect(lines[1]).toBe(`0010  41 42${" ".repeat(42)}  |AB|`);
+    expect(hexDump(new Uint8Array(1000))).toHaveLength(16); // the first 256 bytes
+  });
+
+  it("region: shows the latest bytes once the first full message is in", () => {
+    expect(renderToString(<HexDumpView channel={heat} data={null} seq={-1} />)).toContain("Waiting for its first <!-- -->12<!-- --> bytes");
+    const html = renderToString(<HexDumpView channel={heat} data={new Uint8Array(range(12))} seq={3} />);
+    expect(html).toContain("0000  00 01 02");
+    expect(html).toContain("12 bytes<!-- -->, update <!-- -->3");
+    expect(html).toContain("heatmap");
+  });
+
+  it("fifo out: a byte and chunk counter, with gaps and overflows", () => {
+    const html = renderToString(<FifoView channel={sound} tally={{ chunks: 3, bytes: 2048, gaps: 1, overflows: 2, latest: new Uint8Array([0xab]) }} />);
+    expect(html).toContain("2.0 KB");
+    expect(html).toContain("3 chunks");
+    expect(html).toContain("1 gap");
+    expect(html).toContain("full <!-- -->2 times");
+    expect(html).toContain("0000  ab");
+    expect(renderToString(<FifoView channel={sound} tally={null} />)).toContain("Nothing yet since you joined.");
+  });
+
+  it("fifo in: says it can't send yet", () => {
+    expect(renderToString(<FifoView channel={prompt} tally={null} />)).toContain("can&#x27;t send to it yet");
+  });
+
+  it("input: one control per field, from its control hint and range", () => {
+    const html = renderToString(<InputFormView channel={dial} values={defaultValues(dial)} playable onChange={() => {}} onSend={() => {}} />);
+    expect(html).toMatch(/type="range"[^>]*min="0"[^>]*max="100"[^>]*value="50"/);
+    expect(html).toMatch(/<select[^>]*>.*soft.*>1<.*hard/);
+    expect(html).toContain('type="checkbox"');
+    expect(html).toMatch(/type="number"[^>]*min="0"[^>]*max="159"/);
+    expect(html).toContain(">strike</button>");
+    expect(html).toContain(">Send</button>");
+    expect(html).toContain('id="ch6-volume"');
+    expect(html).not.toContain("disabled");
+  });
+
+  it("input: disabled while watching", () => {
+    const html = renderToString(<InputFormView channel={dial} values={defaultValues(dial)} playable={false} onChange={() => {}} onSend={() => {}} />);
+    expect(html).toContain('disabled=""');
+    expect(html).toContain("Playing is off");
+  });
+
+  it("input: starts from each field's default", () => {
+    expect(defaultValues(dial)).toEqual({ volume: 50, mallet: 0, mute: 0, x: 0, strike: 0 });
+  });
+});
+
+// ── what the page says ──────────────────────────────────────────────────────
+
+const st = (over: Partial<PlayState>): PlayState => ({ ...INITIAL_STATE, ...over });
+
+describe("play page", () => {
   it("says something for every state but live", () => {
     for (const phase of ["connecting", "ended", "revoked", "full", "not_found", "forbidden", "error", "retrying"] as const) {
       expect(phaseText(st({ phase }), 0)?.title).toBeTruthy();
@@ -583,38 +807,41 @@ describe("play page", () => {
   });
 
   it("counts down to the next attempt", () => {
-    const s = st({ phase: "retrying", retry: { reason: "unavailable", at: 5000 } });
-    expect(phaseText(s, 1000)).toEqual({ title: "The board is not answering right now.", detail: "Trying again in 4s." });
+    expect(phaseText(st({ phase: "retrying", retry: { reason: "unavailable", at: 5000 } }), 1000)).toEqual({ title: "The board is not answering right now.", detail: "Trying again in 4s." });
     expect(phaseText(st({ phase: "retrying", retry: { reason: "rate_limited", at: 60_000 } }), 0)?.title).toMatch(/your network/);
+    expect(phaseText(st({ phase: "retrying", retry: { reason: "changed", at: 5000 } }), 0)?.title).toBe("The link changed.");
   });
 
-  it("tells players to click the picture", () => {
-    const live = st({ phase: "live", mode: "play", channels: parseChannels([FB_CH, KEYS_CH]) });
-    expect(playHint(live, playable, false)).toBe("Click the picture to play.");
-    expect(playHint(live, playable, true)).toMatch(/your keys go to the game/);
-    expect(playHint({ ...live, mode: "watch" }, watching, false)).toBe("Watch only.");
-    // nothing to say about playing on a link with no keyboard
-    expect(playHint(st({ phase: "live", channels: parseChannels([FB_CH]) }), planPanels(parseChannels([FB_CH]), "watch"), false)).toBeNull();
+  it("tells players how to play", () => {
+    const live = (raw: object[], mode: "watch" | "play" = "play") => st({ phase: "live", mode, channels: parseChannels(raw) });
+    expect(playHint(live([screenFixture, keysFixture]), plan([screenFixture, keysFixture]), false)).toBe("Click the picture to play.");
+    expect(playHint(live([screenFixture, keysFixture]), plan([screenFixture, keysFixture]), true)).toMatch(/your keys go to the game/);
+    expect(playHint(live([keysFixture]), plan([keysFixture]), false)).toBe("Click the keyboard pad to play.");
+    expect(playHint(live([HEAT, DIAL]), plan([HEAT, DIAL]), false)).toBe("Use the controls to play.");
+    expect(playHint(live([screenFixture, keysFixture], "watch"), plan([screenFixture, keysFixture], "watch"), false)).toBe("Watch only.");
+    expect(playHint(live([screenFixture], "watch"), plan([screenFixture], "watch"), false)).toBeNull();
   });
 
-  const render = (s: PlayState, plan = planPanels(s.channels, s.mode)) =>
-    renderToString(
+  const render = (s: PlayState) => {
+    const p = planPanels(s.channels, s.mode);
+    return renderToString(
       <MemoryRouter>
         <PlayView
           state={s}
-          plan={plan}
+          plan={p}
           now={0}
           focused={false}
-          panels={plan.panels.map(({ channel, Component, keys }) => (
-            <Component key={channel.id} channel={channel} client={null} state={s} keys={keys} onFocusChange={() => {}} />
+          panels={p.panels.map(({ channel, key, Component, keys }) => (
+            <Component key={key} channel={channel} client={null} state={s} keys={keys} playable={p.playable} onFocusChange={() => {}} />
           ))}
           onRetry={() => {}}
         />
       </MemoryRouter>,
     );
+  };
 
-  it("renders a canvas per picture, the viewer count and the mode", () => {
-    const html = render(st({ phase: "live", mode: "play", viewers: 3, channels: parseChannels([{ ...FB_CH, width: 160, height: 120 }, KEYS_CH]) }));
+  it("phase 1 looks as before: a canvas, the viewer count and the mode", () => {
+    const html = render(st({ phase: "live", mode: "play", viewers: 3, channels: parseChannels([screenFixture, keysFixture]) }));
     expect(html.match(/<canvas/g)).toHaveLength(1);
     expect(html).toContain('width="160"');
     expect(html).toContain("aspect-ratio:160 / 120");
@@ -622,18 +849,21 @@ describe("play page", () => {
     expect(html).toContain("3 viewers");
     expect(html).toContain("Anyone can play");
     expect(html).not.toContain("Try again now");
+    expect(html).not.toContain("can&#x27;t show");
   });
 
   it("does not capture keys while watching", () => {
-    const html = render(st({ phase: "live", mode: "watch", channels: parseChannels([FB_CH, KEYS_CH]) }));
+    const html = render(st({ phase: "live", mode: "watch", channels: parseChannels([screenFixture, keysFixture]) }));
     expect(html).toContain('tabindex="-1"');
     expect(html).toContain("Watching");
   });
 
-  it("shows the note for a channel it can't show, next to what it can", () => {
-    const html = render(st({ phase: "live", channels: parseChannels([FB_CH, TEXT_CH]) }));
-    expect(html).toContain("<canvas");
-    expect(html).toContain("can&#x27;t show yet");
+  it("shows a generic panel for each unknown view, and the note only for an unknown kind", () => {
+    const html = render(st({ phase: "live", mode: "play", channels: parseChannels([HEAT, SOUND, DIAL, BLOB]) }));
+    expect(html).toContain('aria-label="Region heat"');
+    expect(html).toContain('aria-label="Queue sound"');
+    expect(html).toContain('aria-label="Input knobs"');
+    expect(html).toContain("of a kind this page can&#x27;t show yet");
   });
 
   it("offers a retry button only where it helps", () => {

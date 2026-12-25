@@ -5,6 +5,8 @@ import { renderToString } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_URL, ApiError, createShare, getShare, revokeShare, setShareMode, type ShareLink } from "./api";
 import { ShareControlView, type ShareActions } from "./components/ShareControl";
+import keys from "./play/fixtures/share_v3/keys.json";
+import screen from "./play/fixtures/share_v3/screen.json";
 import { canPlay, loadShare, shareErrorMessage, shareRefreshMs, viewersLine } from "./share";
 
 const SID = "3f9c2a71-0000-4000-8000-000000000001";
@@ -13,10 +15,8 @@ const LINK: ShareLink = {
   url: "https://app.example.test/#/play/AAAAAAAAAAAAAAAAAAAAAA",
   token: "AAAAAAAAAAAAAAAAAAAAAA",
   mode: "watch",
-  channels: [
-    { id: 0, type: "framebuffer", sharing: "broadcast", width: 160, height: 120, format: "rgb332", page_bytes: 1024, pages: 19 },
-    { id: 1, type: "keys", sharing: "broadcast" },
-  ],
+  channels: [screen, keys],
+  channels_from: "detected",
   created_at: "2026-12-16T18:00:00Z",
   ends_at: "2026-12-16T20:00:00Z",
   viewers: 2,
@@ -111,6 +111,7 @@ describe("loading a session's link", () => {
 describe("share errors", () => {
   it.each([
     ["no_channels", 422, /nothing to share/],
+    ["share_unavailable", 503, /isn't available/],
     ["board_unavailable", 503, /not answering/],
     ["session_not_found", 404, /ended/],
   ])("%s reads plainly", (code, status, re) => {
@@ -171,10 +172,21 @@ describe("share control", () => {
     expect(html).toContain("Select the link and copy it.");
   });
 
-  it("can't switch to play when the design has no keyboard", () => {
+  it("can't switch to play when the link has nothing viewers can send to", () => {
     const html = view({ share: { ...LINK, channels: [LINK.channels[0]] } });
-    expect(html).toMatch(/disabled=""[^>]*title="This design has no keyboard to play with\."[^>]*>Anyone can play/);
+    expect(html).toMatch(/disabled=""[^>]*title="This design has nothing viewers can play with\."[^>]*>Anyone can play/);
     expect(canPlay(LINK)).toBe(true);
+    // by kind, never by a type name: any input, or a fifo going in
+    expect(canPlay({ ...LINK, channels: [{ id: 3, name: "knobs", kind: "input", view: "dial", fields: [] }] })).toBe(true);
+    expect(canPlay({ ...LINK, channels: [{ id: 4, name: "prompt", kind: "fifo", view: "text", direction: "in" }] })).toBe(true);
+    expect(canPlay({ ...LINK, channels: [{ id: 5, name: "sound", kind: "fifo", view: "audio", direction: "out" }] })).toBe(false);
+  });
+
+  it("says so when the server can no longer show the link's address", () => {
+    const html = view({ share: { ...LINK, url: null, token: null } });
+    expect(html).toContain("can no longer show this link");
+    expect(html).not.toContain("Copy link");
+    expect(html).toContain("Stop sharing");
   });
 
   it("counts one viewer", () => {

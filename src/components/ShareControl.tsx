@@ -72,23 +72,29 @@ function SharedView({
 }) {
   return (
     <div className="share share-on">
-      <div className="share-row">
-        <input
-          ref={inputRef}
-          className="share-url"
-          type="text"
-          readOnly
-          value={link.url}
-          aria-label="Share link"
-          onFocus={(e) => e.currentTarget.select()}
-        />
-        <button type="button" className="btn btn-quiet" onClick={actions.onCopy}>
-          {copied === "yes" ? "Copied" : "Copy link"}
-        </button>
-        <a className="btn btn-quiet" href={link.url} target="_blank" rel="noopener noreferrer">
-          Open
-        </a>
-      </div>
+      {link.url ? (
+        <div className="share-row">
+          <input
+            ref={inputRef}
+            className="share-url"
+            type="text"
+            readOnly
+            value={link.url}
+            aria-label="Share link"
+            onFocus={(e) => e.currentTarget.select()}
+          />
+          <button type="button" className="btn btn-quiet" onClick={actions.onCopy}>
+            {copied === "yes" ? "Copied" : "Copy link"}
+          </button>
+          <a className="btn btn-quiet" href={link.url} target="_blank" rel="noopener noreferrer">
+            Open
+          </a>
+        </div>
+      ) : (
+        <p className="dim">
+          The server can no longer show this link's address. Stop sharing, then share again for a new link.
+        </p>
+      )}
       <div className="share-row">
         <span className="seg-btns" role="radiogroup" aria-label="What viewers can do">
           {(["watch", "play"] as const).map((m) => (
@@ -99,7 +105,7 @@ function SharedView({
               aria-checked={link.mode === m}
               className={"seg-btn" + (link.mode === m ? " seg-btn-on" : "")}
               disabled={busy || link.mode === m || (m === "play" && !canPlay(link))}
-              title={m === "play" && !canPlay(link) ? "This design has no keyboard to play with." : undefined}
+              title={m === "play" && !canPlay(link) ? "This design has nothing viewers can play with." : undefined}
               onClick={() => actions.onMode(m)}
             >
               {m === "watch" ? "Watch only" : "Anyone can play"}
@@ -154,7 +160,7 @@ export function ShareControl({ sessionId }: { sessionId: string }) {
   const actions: ShareActions = {
     onShare: () => void act(() => createShare(sessionId, "watch")),
     onCopy: () => {
-      if (!link) return;
+      if (!link?.url) return;
       void copyText(link.url).then((ok) => {
         setCopied(ok ? "yes" : "no");
         if (!ok) inputRef.current?.select();

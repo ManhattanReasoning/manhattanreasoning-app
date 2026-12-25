@@ -25,7 +25,8 @@ export const shareRefreshMs = (s: ShareState | undefined): number =>
   s && typeof s === "object" ? 15_000 : 0;
 
 const SHARE_ERRORS: Record<string, string> = {
-  no_channels: "This design has nothing to share: no picture or keyboard was found on it.",
+  no_channels: "This design has nothing to share: no channels were declared or found on it.",
+  share_unavailable: "Sharing isn't available on the server right now.",
   board_unavailable: "The board is not answering right now. Try again in a moment.",
   session_not_found: "This session has ended.",
   share_not_found: "This session is not shared any more.",
@@ -53,5 +54,6 @@ export async function copyText(text: string): Promise<boolean> {
   }
 }
 
-/** Can viewers be let in to play? Only if the link has an input channel (phase 1: `keys`). */
-export const canPlay = (link: ShareLink): boolean => link.channels.some((c) => c.type === "keys");
+/** Can viewers be let in to play? Only if the link has a viewer -> board channel. */
+export const canPlay = (link: ShareLink): boolean =>
+  link.channels.some((c) => c.kind === "input" || (c.kind === "fifo" && c.direction === "in"));
