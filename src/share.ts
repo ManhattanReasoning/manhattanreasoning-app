@@ -26,7 +26,7 @@ export const shareRefreshMs = (s: ShareState | undefined): number =>
 
 const SHARE_ERRORS: Record<string, string> = {
   no_channels: "This design has nothing to share: no channels were declared or found on it.",
-  share_unavailable: "Sharing isn't available on the server right now.",
+  share_unavailable: "Sharing isn't available on this server right now.",
   board_unavailable: "The board is not answering right now. Try again in a moment.",
   session_not_found: "This session has ended.",
   share_not_found: "This session is not shared any more.",

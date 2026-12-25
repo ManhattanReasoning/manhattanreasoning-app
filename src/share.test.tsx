@@ -181,13 +181,6 @@ describe("share control", () => {
     expect(canPlay({ ...LINK, channels: [{ id: 5, name: "sound", kind: "fifo", view: "audio", direction: "out" }] })).toBe(false);
   });
 
-  it("says so when the server can no longer show the link's address", () => {
-    const html = view({ share: { ...LINK, url: null, token: null } });
-    expect(html).toContain("can no longer show this link");
-    expect(html).not.toContain("Copy link");
-    expect(html).toContain("Stop sharing");
-  });
-
   it("counts one viewer", () => {
     expect(viewersLine({ ...LINK, viewers: 1 })).toBe("1 viewer of 50");
   });

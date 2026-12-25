@@ -268,9 +268,9 @@ export interface ShareChannel {
 
 /** A session's public share link (`/sessions/{id}/share`). The token is shown only to the owner. */
 export interface ShareLink {
-  /** The public play page, `<app>/#/play/<token>`; null if the server can no longer show it. */
-  url: string | null;
-  token: string | null;
+  /** The public play page, `<app>/#/play/<token>`. */
+  url: string;
+  token: string;
   mode: ShareMode;
   /** What the link exposes. */
   channels: ShareChannel[];
@@ -291,7 +291,7 @@ const jsonBody = (body: object): RequestInit => ({
 
 /**
  * Share a live session. 201 new, or 200 with the existing link (its mode unchanged).
- * 422 `no_channels` (nothing to share); 503 `share_unavailable` (sharing isn't set up on the server);
+ * 422 `no_channels` (nothing to share); 503 `share_unavailable` (sharing isn't available on this server);
  * 503 `board_unavailable`; 404 `session_not_found`.
  */
 export const createShare = (sessionId: string, mode: ShareMode = "watch") =>
