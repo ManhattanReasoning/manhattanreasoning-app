@@ -2,20 +2,25 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getOverview, getUsage } from "../api";
 import { Empty, Loading, LoadError, Notice } from "../components/Bits";
+import { FirstRun } from "../components/FirstRun";
 import { ReservedBoards } from "../components/ReservedBoards";
 import { RunCard } from "../components/RunCard";
-import { UsageMeter } from "../components/UsageMeter";
+import { PlanUsage } from "../components/UsageMeter";
 import { isInFlight } from "../format";
 import { membershipAction, membershipSummary, membershipWarning } from "../membership";
 import { useSession } from "../session";
 import { listRefreshMs, useResource } from "../useResource";
 
 export function Overview() {
-  const usage = useResource(getUsage);
+  const usage = useResource(getUsage, "", {
+    refreshMs: (data) => data?.free_tier ? 15000 : 0,
+  });
   const { state } = useSession();
   const boardLimit = state.phase === "signedIn" ? state.profile.max_concurrent_boards : null;
   // The API returns at most 50 builds and has no status filter, so Live and History split them here.
   const overview = useResource(() => getOverview(50), "", { refreshMs: listRefreshMs });
+  // Keep the demo mounted across background reloads and after its first build.
+  const [showDemo, setShowDemo] = useState(false);
   const [picked, setPicked] = useState<"live" | "history" | null>(null);
   const builds = overview.data?.recent_builds ?? [];
   const live = builds.filter((b) => isInFlight(b.status));
@@ -41,6 +46,13 @@ export function Overview() {
       ) : null}
 
       <ReservedBoards limit={boardLimit} />
+
+      {showDemo || (overview.data && builds.length === 0) ? (
+        <FirstRun onStart={() => setShowDemo(true)} refresh={() => {
+          void overview.reload();
+          void usage.reload();
+        }} />
+      ) : null}
 
       <section aria-label="Builds" className="runs">
         {overview.data ? (
@@ -72,12 +84,7 @@ export function Overview() {
                 <Link to="/builds">All builds</Link>
               </p>
             </>
-          ) : (
-            <Empty>
-              <p>No builds yet. Start one from your terminal:</p>
-              <pre className="snippet">mrg run examples/app.py</pre>
-            </Empty>
-          )
+          ) : null
         ) : overview.loading ? (
           <Loading what="builds" />
         ) : (
@@ -89,12 +96,7 @@ export function Overview() {
         <section className="panel" aria-labelledby="usage-h">
           <h2 id="usage-h">Usage this month</h2>
           {usage.data ? (
-            <UsageMeter
-              used={usage.data.build_minutes_used}
-              limit={usage.data.build_minutes_limit}
-              remaining={usage.data.build_minutes_remaining}
-              month={usage.data.month}
-            />
+            <PlanUsage usage={usage.data} />
           ) : usage.loading ? (
             <Loading what="usage" />
           ) : (

@@ -90,6 +90,16 @@ export interface UsageBuild {
 
 export interface Usage {
   month: string;
+  free_tier?: boolean;
+  lifetime_member?: boolean;
+  board_seconds_used?: number | null;
+  board_seconds_limit?: number | null;
+  board_seconds_remaining?: number | null;
+  checkout_available?: boolean;
+  board_checkout_available?: boolean;
+  board_subscription?: boolean;
+  extra_shared_boards?: number;
+  paid_build_minutes_limit?: number;
   build_minutes_used: number;
   build_minutes_limit: number;
   build_minutes_remaining: number;
@@ -190,6 +200,57 @@ export const getProfile = () =>
 
 export const signOut = () =>
   request<void>("/auth/session", { method: "DELETE" }, { quiet401: true });
+
+// The first-run example uses the same cloud build and session APIs as the SDK.
+export async function startEcho(source: string) {
+  const body = new FormData();
+  body.append("file", new Blob([source], { type: "text/plain" }), "echo.v");
+  body.append("top", "echo_slave");
+  body.append("project", "Hello FPGA");
+  body.append("short_session", "true");
+  return request<{ job_id: string }>("/submit", {
+    method: "POST", headers: { "X-MRG-Client-Features": "sessions" }, body,
+  });
+}
+
+type EchoJob = {
+  status: "queued" | "running" | "complete" | "failed" | "cancelled";
+  session_id?: string | null;
+};
+
+export async function waitForEchoJob(id: string, interval: number, timeout: number) {
+  const deadline = Date.now() + timeout;
+  const path = `/jobs/${encodeURIComponent(id)}`;
+  while (Date.now() < deadline) {
+    const job = await request<EchoJob>(path);
+    if (job.status === "complete") return job;
+    if (job.status === "failed" || job.status === "cancelled") {
+      throw new Error(`Job ${job.status}. See the build log for details.`);
+    }
+    await new Promise(resolve => setTimeout(resolve, interval));
+  }
+  throw new Error("Still waiting for the job. Check its status in Builds before retrying.");
+}
+
+export async function echoWord(session: string, value: number) {
+  const path = `/sessions/${encodeURIComponent(session)}/run`;
+  for (const op of [1, 2]) {
+    const { job_id } = await request<{ job_id: string }>(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ op, address: 0, data: op === 1 ? [value] : [], count: 1 }),
+    });
+    await waitForEchoJob(job_id, 250, 15000);
+    if (op === 2) {
+      const result = await request<{ ok: boolean; data: number[] }>(
+        `/jobs/${encodeURIComponent(job_id)}/result`
+      );
+      if (result.ok && result.data.length === 1) return result.data[0];
+      break;
+    }
+  }
+  throw new Error("The FPGA did not return a word.");
+}
 
 export const getUsage = () => request<Usage>("/usage");
 
@@ -323,17 +384,19 @@ export function webBillingRequest(path: string): { path: string; init: RequestIn
   return { path: `${path}?source=web`, init: { method: "POST" } };
 }
 
-async function startBillingSession(route: string): Promise<string> {
+async function startBillingSession(route: string, extraBoards?: number): Promise<string> {
   const { path, init } = webBillingRequest(route);
-  const { url } = await request<{ url: string }>(path, init);
+  const { url } = await request<{ url: string }>(
+    extraBoards === undefined ? path : path + "&extra_shared_boards=" + extraBoards, init
+  );
   return url;
 }
 
 /** A Stripe Checkout URL for starting a membership. */
-export const startCheckout = () => startBillingSession("/billing/checkout");
+export const startCheckout = (extra?: number) => startBillingSession("/billing/checkout", extra);
 
 /** A Stripe customer-portal URL for managing a membership. */
-export const startPortal = () => startBillingSession("/billing/portal");
+export const startPortal = (extra?: number) => startBillingSession("/billing/portal", extra);
 
 /**
  * Open a live log stream for a build. The stream is authorised by a

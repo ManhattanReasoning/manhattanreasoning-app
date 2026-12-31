@@ -28,9 +28,10 @@ export function Landing({ loginError, expired }: { loginError: string | null; ex
           </>
         ) : (
           <>
-            <h1>Your builds, usage and membership.</h1>
+            <h1>Start with a real FPGA.</h1>
             <p className="lede">
-              Sign in with the GitHub account you use for <code>mrg login</code>.
+              Sign in with GitHub to run a design in your browser. Your free plan includes
+              15 board minutes and 60 cloud build minutes every month. No card required.
             </p>
           </>
         )}
@@ -40,8 +41,7 @@ export function Landing({ loginError, expired }: { loginError: string | null; ex
             <p>{explainLoginError(loginError)}</p>
             {isBetaListError(loginError) ? (
               <p>
-                <a href="https://manhattanreasoning.com/#beta">Request beta access</a> and we will
-                add this account.
+                <a href="mailto:hello@manhattanreasoning.com">Contact support</a> if this is unexpected.
               </p>
             ) : null}
           </Notice>

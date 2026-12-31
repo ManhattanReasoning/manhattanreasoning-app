@@ -1,4 +1,4 @@
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { getOverview, getProjects } from "../api";
 import { Empty, Loading, LoadError } from "../components/Bits";
 import { BuildsTable } from "../components/BuildsTable";
@@ -73,8 +73,7 @@ export function Builds() {
       {recent.data ? (
         all.length === 0 ? (
           <Empty>
-            <p>No builds yet. Start one from your terminal:</p>
-            <pre className="snippet">mrg run examples/app.py</pre>
+            <p>No builds yet. <Link to="/">Run your first example in the browser</Link>.</p>
           </Empty>
         ) : rows.length > 0 ? (
           <BuildsTable builds={rows} />

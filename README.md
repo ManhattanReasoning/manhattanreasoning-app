@@ -19,6 +19,7 @@ needs no rewrite rules. Runtime dependencies: `react`, `react-dom`,
 | `/#/` | Usage meter, membership status, recent builds; a warning only when the next build would be refused |
 | `/#/builds` | Projects and the latest builds |
 | `/#/builds/<id>` | Pipeline stages, timings and the live log of one build |
+| `/#/` (new account) | Run the bundled Verilog echo example in the cloud, verify a memory word and release the short session |
 | `/#/membership` | Membership status, Subscribe / Manage billing, and the return from checkout |
 | `/#/play/<token>` | Public, no sign-in: a shared session's channels (its live picture, and its keyboard when the owner lets viewers play) |
 

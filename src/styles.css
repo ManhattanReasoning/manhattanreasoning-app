@@ -195,8 +195,14 @@ h2 { font-size: 15px; font-weight: 600; margin-bottom: 12px; }
 }
 .snippet-scroll { max-height: 320px; overflow-y: auto; white-space: pre-wrap; }
 
+.first-run { margin-block: 1.5rem; }
+.first-run details { margin-top: 1rem; }
+.first-run summary { cursor: pointer; color: var(--accent); }
+.first-run pre { margin-top: .75rem; }
+
 /* ---------------- usage meter ---------------- */
 
+.meter + .meter { margin-top: 20px; }
 .meter-head {
   display: flex; align-items: baseline; justify-content: space-between;
   gap: 12px; flex-wrap: wrap;
@@ -701,3 +707,6 @@ select {
   background: #0a0e14; color: var(--code-ink); width: 7em;
 }
 .play-field-value { font-family: var(--mono); font-size: 12px; min-width: 3ch; }
+
+.board-plan { display: grid; justify-items: start; gap: 12px; margin-top: 22px; }
+.board-plan select { padding: 6px 12px; font: inherit; border-radius: 6px; }

@@ -14,7 +14,7 @@ const LOGIN_ERRORS: Record<string, string> = {
   github_denied: "GitHub sign-in was cancelled. Nothing was changed.",
   github_unavailable: "GitHub did not answer. Wait a moment and sign in again.",
   not_allowed:
-    "This GitHub account doesn't have access yet. It may not be on the beta list, or it is still waiting for approval.",
+    "This GitHub account doesn't have access yet. Check that you signed in with the right account.",
   not_configured:
     "Sign-in with GitHub isn't set up on the server yet. Use `mrg login` from the CLI for now.",
 };
@@ -24,7 +24,7 @@ export function explainLoginError(code: string): string {
   return LOGIN_ERRORS[code] ?? "Sign-in did not complete. Sign in again.";
 }
 
-/** True when the login error should point at the beta signup. */
+/** Legacy error name. These accounts need support, not a new signup. */
 export const isBetaListError = (code: string) => code === "not_allowed";
 
 const BILLING_ERRORS: Record<string, Explained> = {

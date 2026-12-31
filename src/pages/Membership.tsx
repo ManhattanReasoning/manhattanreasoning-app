@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { getUsage, startCheckout, startPortal } from "../api";
 import { Loading, LoadError, Notice } from "../components/Bits";
-import { UsageMeter } from "../components/UsageMeter";
+import { PlanUsage } from "../components/UsageMeter";
 import { membershipSummary } from "../membership";
 import { explainBillingError, type Explained } from "../messages";
 import { useSession } from "../session";
@@ -16,7 +16,9 @@ const RECHECK_TIMES = 8;
 type Flow = "checkout" | "portal";
 
 export function Membership() {
-  const usage = useResource(getUsage);
+  const usage = useResource(getUsage, "", {
+    refreshMs: (data) => data?.free_tier ? 15000 : 0,
+  });
   const { signOut } = useSession();
   const [params] = useSearchParams();
   const returned = params.get("checkout"); // "success" | "cancelled" | null
@@ -24,9 +26,22 @@ export function Membership() {
   const [problem, setProblem] = useState<Explained | null>(null);
   const [rechecksLeft, setRechecksLeft] = useState(returned === "success" ? RECHECK_TIMES : 0);
 
-  const status = usage.data?.billing_status;
+  const free = usage.data?.free_tier;
+  const status = free ? "none" : usage.data?.billing_status;
+  const canCheckout = usage.data?.checkout_available !== false;
+  const lifetime = usage.data?.lifetime_member;
+  const current = usage.data?.extra_shared_boards ?? 0;
+  const existing = usage.data?.board_subscription;
+  const requested = params.get("extra_shared_boards");
+  const [selection, setSelection] = useState<number | null>(
+    requested && /^[0-6]$/.test(requested) ? Number(requested) : null
+  );
+  const count = selection ?? current;
+  const configure = usage.data?.board_checkout_available && status !== "blocked" &&
+    (status !== "comp" || lifetime) && !(lifetime && existing && !current);
   const { reload } = usage;
-  const confirmed = status === "active" || status === "comp";
+  const confirmed = (status === "active" || status === "comp") &&
+    (!params.has("expected") || current === Number(params.get("expected")));
   const waiting = returned === "success" && !confirmed && rechecksLeft > 0;
 
   const reloadRef = useRef(reload);
@@ -40,11 +55,11 @@ export function Membership() {
     return () => window.clearTimeout(timer);
   }, [waiting, rechecksLeft]);
 
-  async function go(flow: Flow) {
+  async function go(flow: Flow, quantity?: number) {
     setBusy(flow);
     setProblem(null);
     try {
-      const url = await (flow === "checkout" ? startCheckout() : startPortal());
+      const url = await (flow === "checkout" ? startCheckout(quantity) : startPortal(quantity));
       window.location.assign(url);
     } catch (err) {
       setProblem(explainBillingError(err));
@@ -89,7 +104,7 @@ export function Membership() {
         ) : (
           <Notice tone="plain">
             <p>
-              <strong>Payment received.</strong> Your membership turns on as soon as Stripe
+              <strong>Waiting for confirmation.</strong> Your membership updates when Stripe
               confirms the payment, usually within a few seconds.{" "}
               {waiting
                 ? "Checking…"
@@ -134,9 +149,42 @@ export function Membership() {
                   {summary.label}
                 </p>
                 <p className="dim">{summary.detail}</p>
+                {free && !canCheckout ? (
+                  <p className="dim small">
+                    Standard upgrades are temporarily unavailable. You can keep using Free.
+                  </p>
+                ) : null}
+                {configure ? (
+                  <div className="board-plan">
+                    <h3>Shared boards</h3>
+                    <p className="dim small">
+                      {lifetime ? "Standard is free for life." : "Standard is $25/month."} Includes one
+                      shared board and {usage.data.paid_build_minutes_limit?.toLocaleString()} cloud build minutes.
+                      Each extra board adds $25/month.
+                    </p>
+                    <label>Extra shared boards{" "}
+                      <select value={count} disabled={busy !== null}
+                        onChange={(event) => setSelection(Number(event.target.value))}>
+                        {[0, 1, 2, 3, 4, 5, 6].map(n => <option key={n}>{n}</option>)}
+                      </select>
+                    </label>
+                    <p><strong>${25 * (count + (lifetime ? 0 : 1))}/month</strong> · {count + 1} shared
+                      {count ? " boards at once" : " board"}</p>
+                    <p className="dim small">{count ? "Unlimited shared hours" : "10 shared hours per month"}.
+                      Up to two hours per session.</p>
+                    {(!existing && !lifetime) || count !== current ? (
+                      <button type="button" className="btn btn-primary" disabled={busy !== null}
+                        onClick={() => void go(existing ? "portal" : "checkout", count)}>
+                        {busy ? "Opening Stripe…" : lifetime && !count ? "Review cancellation" : "Review on Stripe"}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
                 <div className="actions">
-                  {status === "active" ? manage(true) : null}
-                  {status === "none" ? subscribe(true) : null}
+                  {status === "active" || (lifetime && existing) ? manage(true) : null}
+                  {!configure && status === "none" && canCheckout
+                    ? subscribe(true, free ? "Upgrade membership" : "Subscribe")
+                    : null}
                   {status === "blocked" ? (
                     <>
                       {manage(true)}
@@ -150,9 +198,10 @@ export function Membership() {
                     cancel.
                   </p>
                 ) : null}
-                {status === "none" ? (
+                {!configure && status === "none" && canCheckout ? (
                   <p className="dim small">
-                    Checkout opens on Stripe, which shows the terms before you pay.
+                    {free ? `Membership includes ${usage.data.paid_build_minutes_limit?.toLocaleString()} cloud build minutes per month and 10 hours of shared board time. ` : null}
+                    Stripe shows the price and renewal terms before you pay.
                   </p>
                 ) : null}
               </>
@@ -163,12 +212,7 @@ export function Membership() {
 
           <section className="panel" aria-labelledby="incl-h">
             <h2 id="incl-h">Usage this month</h2>
-            <UsageMeter
-              used={usage.data.build_minutes_used}
-              limit={usage.data.build_minutes_limit}
-              remaining={usage.data.build_minutes_remaining}
-              month={usage.data.month}
-            />
+            <PlanUsage usage={usage.data} />
             <p className="dim small">One build in flight at a time.</p>
           </section>
         </div>

@@ -1,3 +1,4 @@
+import type { Usage } from "../api";
 import { formatMonth } from "../format";
 
 /** Build-minutes used against the monthly quota. */
@@ -40,5 +41,41 @@ export function UsageMeter({
         and cancelled builds count too.
       </p>
     </div>
+  );
+}
+
+function duration(seconds: number) {
+  const mins = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return rest ? `${mins}m ${rest}s` : `${mins}m`;
+}
+
+export function PlanUsage({ usage }: { usage: Usage }) {
+  const { board_seconds_used: used, board_seconds_limit: limit,
+    board_seconds_remaining: left } = usage;
+  return (
+    <>
+      {used != null && limit != null && limit > 0 && left != null ? (
+        <div className="meter">
+          <div className="meter-head">
+            <span className="meter-figure">
+              <strong>{duration(used)}</strong> of {duration(limit)} board time
+            </span>
+            <span className={`meter-left meter-${left === 0 ? "bad" : left < 60 ? "warn" : "ok"}`}>
+              {duration(left)} left
+            </span>
+          </div>
+          <div className="meter-track" role="meter" aria-label="Board time used this month"
+            aria-valuemin={0} aria-valuemax={limit} aria-valuenow={Math.min(used, limit)}
+            aria-valuetext={`${duration(used)} of ${duration(limit)} board time used`}>
+            <div className="meter-fill meter-fill-ok"
+              style={{ width: `${Math.min(100, 100 * used / limit)}%` }} />
+          </div>
+          <p className="meter-note">Release your board when done. Idle time counts too.</p>
+        </div>
+      ) : null}
+      <UsageMeter used={usage.build_minutes_used} limit={usage.build_minutes_limit}
+        remaining={usage.build_minutes_remaining} month={usage.month} />
+    </>
   );
 }
