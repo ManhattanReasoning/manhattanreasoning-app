@@ -74,8 +74,11 @@ export function PlanUsage({ usage }: { usage: Usage }) {
           <p className="meter-note">Release your board when done. Idle time counts too.</p>
         </div>
       ) : null}
-      <UsageMeter used={usage.build_minutes_used} limit={usage.build_minutes_limit}
-        remaining={usage.build_minutes_remaining} month={usage.month} />
+      <UsageMeter used={Math.min(usage.build_minutes_used, usage.build_minutes_limit)} limit={usage.build_minutes_limit}
+        remaining={Math.max(0, usage.build_minutes_limit - usage.build_minutes_used)} month={usage.month} />
+      {((usage.purchased_build_minutes ?? 0) > 0 || Object.keys(usage.build_packs ?? {}).length > 0) && (
+        <p><strong>{(usage.purchased_build_minutes ?? 0).toLocaleString()}</strong> purchased minutes left · {usage.build_minutes_remaining.toLocaleString()} total available</p>
+      )}
     </>
   );
 }

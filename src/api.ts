@@ -100,6 +100,9 @@ export interface Usage {
   board_subscription?: boolean;
   extra_shared_boards?: number;
   paid_build_minutes_limit?: number;
+  purchased_build_minutes?: number;
+  /** Minutes mapped to the one-time price in US cents. */
+  build_packs?: Record<string, number>;
   build_minutes_used: number;
   build_minutes_limit: number;
   build_minutes_remaining: number;
@@ -809,3 +812,10 @@ export const decideMcpConsent = (id: string, approve: boolean, operate: boolean)
   request<{ redirect: string }>(`/auth/mcp/${encodeURIComponent(id)}?approve=${approve}&operate=${operate}`, {
     method: "POST",
   });
+
+export async function startMinuteCheckout(minutes: number): Promise<string> {
+  const { url } = await request<{ url: string }>(`/billing/build-minutes/${minutes}`, {
+    method: "POST",
+  });
+  return url;
+}
