@@ -4,6 +4,7 @@ import { Account } from "./components/Account";
 import { Loading, LoadError, Logo } from "./components/Bits";
 import { NavIcon } from "./components/NavIcon";
 import { BuildDetail } from "./pages/BuildDetail";
+import { McpConsentPage } from "./pages/McpConsent";
 import { CliLoginPage } from "./pages/CliLogin";
 import { Builds } from "./pages/Builds";
 import { Landing } from "./pages/Landing";
@@ -125,6 +126,7 @@ export function App({ loginError }: { loginError: string | null }) {
               <Route path="/builds/:jobId" element={<BuildDetail />} />
               <Route path="/membership" element={<Membership />} />
               <Route path="/cli-login" element={<CliLoginPage />} />
+              <Route path="/mcp-consent" element={<McpConsentPage />} />
               <Route path="/admin" element={<AdminOnly><AdminOverview /></AdminOnly>} />
               <Route path="/admin/boards" element={<AdminOnly><AdminBoards /></AdminOnly>} />
               <Route path="/admin/builds" element={<AdminOnly><AdminBuilds /></AdminOnly>} />

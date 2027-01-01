@@ -801,3 +801,11 @@ export async function probeAdmin(): Promise<boolean> {
     return false;
   }
 }
+
+export const getMcpConsent = (id: string) =>
+  request<{ client: string; account: string }>(`/auth/mcp/${encodeURIComponent(id)}`);
+
+export const decideMcpConsent = (id: string, approve: boolean) =>
+  request<{ redirect: string }>(`/auth/mcp/${encodeURIComponent(id)}?approve=${approve}`, {
+    method: "POST",
+  });
