@@ -222,7 +222,7 @@ export function Membership() {
             {Object.keys(usage.data.build_packs ?? {}).length > 0 && (
               <>
                 <h3>Extra cloud build minutes</h3>
-                <p>One-time purchase. Included minutes go first. Extra minutes never expire.
+                <p>One-time purchase. Each pack expires 180 days after payment. We use monthly minutes first, then the pack expiring soonest.
                   Board time is separate. Local compilation is free.</p>
                 <div className="actions">
                   {Object.entries(usage.data.build_packs ?? {}).map(([minutes, cents]) => (

@@ -101,6 +101,7 @@ export interface Usage {
   extra_shared_boards?: number;
   paid_build_minutes_limit?: number;
   purchased_build_minutes?: number;
+  build_minute_expirations?: { minutes: number; expires_at: number }[];
   /** Minutes mapped to the one-time price in US cents. */
   build_packs?: Record<string, number>;
   build_minutes_used: number;
