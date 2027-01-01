@@ -803,9 +803,9 @@ export async function probeAdmin(): Promise<boolean> {
 }
 
 export const getMcpConsent = (id: string) =>
-  request<{ client: string; account: string }>(`/auth/mcp/${encodeURIComponent(id)}`);
+  request<{ client: string; account: string; operate: boolean }>(`/auth/mcp/${encodeURIComponent(id)}`);
 
-export const decideMcpConsent = (id: string, approve: boolean) =>
-  request<{ redirect: string }>(`/auth/mcp/${encodeURIComponent(id)}?approve=${approve}`, {
+export const decideMcpConsent = (id: string, approve: boolean, operate: boolean) =>
+  request<{ redirect: string }>(`/auth/mcp/${encodeURIComponent(id)}?approve=${approve}&operate=${operate}`, {
     method: "POST",
   });
