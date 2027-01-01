@@ -173,6 +173,6 @@ it("separates prepaid minutes from the monthly allowance", () => {
     builds: [],
   }} />);
   expect(html).toContain("95</strong> purchased minutes left");
-  expect(html).toContain("95 total available");
+  expect(html.replaceAll("<!-- -->", "")).toContain("95 total available");
   expect(html).toContain("60 of 60 build-minutes used");
 });
