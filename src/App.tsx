@@ -1,5 +1,5 @@
-import { NavLink, Link, Route, Routes, useLocation } from "react-router-dom";
-import { AdminOnly, AdminProvider, useIsAdmin } from "./admin";
+import { NavLink, Link, Route, Routes } from "react-router-dom";
+import { AdminOnly, AdminProvider, useAdminView, useIsAdmin } from "./admin";
 import { Account } from "./components/Account";
 import { Loading, LoadError, Logo } from "./components/Bits";
 import { NavIcon } from "./components/NavIcon";
@@ -20,22 +20,16 @@ import { Projects } from "./pages/Projects";
 import type { Profile } from "./api";
 import { useSession } from "./session";
 
-/** Admin mode is the /admin part of the app; only an admin can be in it. */
-function useAdminMode(): boolean {
-  const isAdmin = useIsAdmin();
-  return isAdmin === true && useLocation().pathname.startsWith("/admin");
-}
-
 /** A quiet marker in the top bar so nobody mistakes the admin view for their own dashboard. */
-function AdminTag() {
-  return useAdminMode() ? <span className="admin-tag">Admin</span> : null;
+export function AdminTag() {
+  return useAdminView() ? <span className="admin-tag">Admin</span> : null;
 }
 
 function NoPage() {
   return (
     <div className="state state-empty">
       <p>There is no page here.</p>
-      <Link to="/">Go to the overview</Link>
+      <Link to={useAdminView() ? "/admin" : "/"}>Go to the overview</Link>
     </div>
   );
 }
@@ -48,12 +42,12 @@ export function switchViewItem(isAdmin: boolean | undefined, inAdminView: boolea
 
 /** The account menu; admins get a "switch view" item in it. */
 function TopbarAccount({ profile, onSignOut }: { profile: Profile; onSignOut: () => void }) {
-  const switchView = switchViewItem(useIsAdmin(), useAdminMode());
+  const switchView = switchViewItem(useIsAdmin(), useAdminView());
   return <Account profile={profile} onSignOut={onSignOut} switchView={switchView} />;
 }
 
-function SideNav() {
-  const admin = useAdminMode();
+export function SideNav() {
+  const admin = useAdminView();
   return admin ? (
     <nav className="sidebar" aria-label="Admin">
       <NavLink to="/admin" end className="side-link"><NavIcon name="overview" />Overview</NavLink>
@@ -128,6 +122,7 @@ export function App({ loginError }: { loginError: string | null }) {
               <Route path="/admin" element={<AdminOnly><AdminOverview /></AdminOnly>} />
               <Route path="/admin/boards" element={<AdminOnly><AdminBoards /></AdminOnly>} />
               <Route path="/admin/builds" element={<AdminOnly><AdminBuilds /></AdminOnly>} />
+              <Route path="/admin/builds/:jobId" element={<AdminOnly><BuildDetail /></AdminOnly>} />
               <Route path="/admin/users" element={<AdminOnly><AdminUsers /></AdminOnly>} />
               <Route path="/admin/users/:username" element={<AdminOnly><AdminUser /></AdminOnly>} />
               <Route path="/admin/activity" element={<AdminOnly><AdminActivity /></AdminOnly>} />

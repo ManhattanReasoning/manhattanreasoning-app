@@ -1,3 +1,4 @@
+import { buildPath } from "../../admin";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { getAdminActivity, type AdminActivity as Entry } from "../../api";
@@ -30,7 +31,7 @@ const ACTION_LABEL: Record<string, string> = {
 export function Target({ e }: { e: Entry }) {
   if (e.target == null) return <>—</>;
   if (e.target_type === "board") return <>{boardName(e.target)}</>;
-  if (e.target_type === "build") return <Link to={`/builds/${encodeURIComponent(e.target)}`}>#{shortId(e.target)}</Link>;
+  if (e.target_type === "build") return <Link to={buildPath(e.target, true)}>#{shortId(e.target)}</Link>;
   if (e.target_type === "user") return <Link to={`/admin/users/${encodeURIComponent(e.target)}`}>{e.target}</Link>;
   return <>{e.target}</>;
 }
