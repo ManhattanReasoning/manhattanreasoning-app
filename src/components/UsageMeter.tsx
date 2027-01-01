@@ -74,8 +74,24 @@ export function PlanUsage({ usage }: { usage: Usage }) {
           <p className="meter-note">Release your board when done. Idle time counts too.</p>
         </div>
       ) : null}
-      <UsageMeter used={usage.build_minutes_used} limit={usage.build_minutes_limit}
-        remaining={usage.build_minutes_remaining} month={usage.month} />
+      <UsageMeter used={Math.min(usage.build_minutes_used, usage.build_minutes_limit)} limit={usage.build_minutes_limit}
+        remaining={Math.max(0, usage.build_minutes_limit - usage.build_minutes_used)} month={usage.month} />
+      {((usage.purchased_build_minutes ?? 0) > 0 || Object.keys(usage.build_packs ?? {}).length > 0) && (
+        <p><strong>{(usage.purchased_build_minutes ?? 0).toLocaleString()}</strong> purchased minutes left · {usage.build_minutes_remaining.toLocaleString()} total available</p>
+      )}
+      {usage.build_minute_expirations?.map(({ minutes, expires_at }, index) => {
+        const expiry = new Date(expires_at * 1000);
+        const days = Math.ceil((expiry.getTime() - Date.now()) / 86400000);
+        const tone = days <= 7 ? "bad" : days <= 30 ? "warn" : "ok";
+        return (
+          <p key={index} className={`meter-note meter-${tone}`}>
+            {days <= 7 ? "Expires within a week · " : days <= 30 ? "Expires within 30 days · " : ""}
+            {minutes.toLocaleString()} min · Expires <time dateTime={expiry.toISOString()}>
+              {expiry.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}
+            </time>
+          </p>
+        );
+      })}
     </>
   );
 }

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { getUsage, startCheckout, startPortal } from "../api";
+import { getUsage, startCheckout, startPortal, startMinuteCheckout } from "../api";
 import { Loading, LoadError, Notice } from "../components/Bits";
 import { PlanUsage } from "../components/UsageMeter";
 import { membershipSummary } from "../membership";
@@ -13,7 +13,7 @@ import { useResource } from "../useResource";
 const RECHECK_MS = 2500;
 const RECHECK_TIMES = 8;
 
-type Flow = "checkout" | "portal";
+type Flow = "checkout" | "portal" | "minutes";
 
 export function Membership() {
   const usage = useResource(getUsage, "", {
@@ -21,10 +21,11 @@ export function Membership() {
   });
   const { signOut } = useSession();
   const [params] = useSearchParams();
+  const pack = params.get("pack");
   const returned = params.get("checkout"); // "success" | "cancelled" | null
   const [busy, setBusy] = useState<Flow | null>(null);
   const [problem, setProblem] = useState<Explained | null>(null);
-  const [rechecksLeft, setRechecksLeft] = useState(returned === "success" ? RECHECK_TIMES : 0);
+  const [rechecksLeft, setRechecksLeft] = useState(returned === "success" || pack === "returned" ? RECHECK_TIMES : 0);
 
   const free = usage.data?.free_tier;
   const status = free ? "none" : usage.data?.billing_status;
@@ -47,19 +48,21 @@ export function Membership() {
   const reloadRef = useRef(reload);
   reloadRef.current = reload;
   useEffect(() => {
-    if (!waiting) return;
+    if (!waiting && !(pack === "returned" && rechecksLeft > 0)) return;
     const timer = window.setTimeout(() => {
       setRechecksLeft((n) => n - 1);
       void reloadRef.current();
     }, RECHECK_MS);
     return () => window.clearTimeout(timer);
-  }, [waiting, rechecksLeft]);
+  }, [waiting, rechecksLeft, pack]);
 
   async function go(flow: Flow, quantity?: number) {
     setBusy(flow);
     setProblem(null);
     try {
-      const url = await (flow === "checkout" ? startCheckout(quantity) : startPortal(quantity));
+      const url = flow === "minutes" && quantity !== undefined
+        ? await startMinuteCheckout(quantity)
+        : await (flow === "checkout" ? startCheckout(quantity) : startPortal(quantity));
       window.location.assign(url);
     } catch (err) {
       setProblem(explainBillingError(err));
@@ -214,6 +217,23 @@ export function Membership() {
             <h2 id="incl-h">Usage this month</h2>
             <PlanUsage usage={usage.data} />
             <p className="dim small">One build in flight at a time.</p>
+            {pack === "returned" && <p role="status">Your balance updates when Stripe confirms payment.</p>}
+            {pack === "cancelled" && <p role="status">Checkout cancelled.</p>}
+            {Object.keys(usage.data.build_packs ?? {}).length > 0 && (
+              <>
+                <h3>Extra cloud build minutes</h3>
+                <p>One-time purchase. Each pack expires 180 days after payment. We use monthly minutes first, then the pack expiring soonest.
+                  Board time is separate. Local compilation is free.</p>
+                <div className="actions">
+                  {Object.entries(usage.data.build_packs ?? {}).map(([minutes, cents]) => (
+                    <button key={minutes} type="button" className="btn btn-quiet"
+                      disabled={busy !== null} onClick={() => void go("minutes", Number(minutes))}>
+                      {Number(minutes).toLocaleString()} min · US${cents / 100}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </section>
         </div>
       ) : usage.loading ? (

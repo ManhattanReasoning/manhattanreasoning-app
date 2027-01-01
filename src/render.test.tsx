@@ -7,7 +7,7 @@ import { Account, Avatar } from "./components/Account";
 import { BuildsTable } from "./components/BuildsTable";
 import { cancelMessage, RunCard } from "./components/RunCard";
 import { Pipeline } from "./components/Pipeline";
-import { UsageMeter } from "./components/UsageMeter";
+import { PlanUsage, UsageMeter } from "./components/UsageMeter";
 import { formatSeconds, stageLabel } from "./format";
 
 describe("rendering", () => {
@@ -161,4 +161,18 @@ describe("admin helpers", () => {
     expect(formatSeconds(12)).toBe("12s");
     expect(formatSeconds(null)).toBe("—");
   });
+});
+
+it("separates prepaid minutes from the monthly allowance", () => {
+  const html = renderToString(<PlanUsage usage={{
+    month: "2026-11",
+    build_minutes_used: 65,
+    build_minutes_limit: 60,
+    purchased_build_minutes: 95,
+    build_minutes_remaining: 95,
+    builds: [],
+  }} />);
+  expect(html).toContain("95</strong> purchased minutes left");
+  expect(html.replace(/<!-- -->/g, "")).toContain("95 total available");
+  expect(html).toContain("60 of 60 build-minutes used");
 });
