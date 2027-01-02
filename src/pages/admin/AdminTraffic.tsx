@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { getAdminTraffic, type AdminTraffic as Data, type TrafficDay } from "../../api";
+import { getAdminTraffic, getLiveTraffic, type AdminTraffic as Data, type TrafficDay } from "../../api";
 import { countsFor, dayLabel, formatCount, METRICS, scopeLabel, sourceNotes, weekAverage, type Metric, type Scope } from "../../adminTraffic";
 import { Loading, LoadError } from "../../components/Bits";
 import { formatWhen } from "../../format";
@@ -142,6 +142,21 @@ export function DayTable({ data, scope }: { data: Data; scope: Scope }) {
   );
 }
 
+function LiveTraffic() {
+  const live = useResource(getLiveTraffic, "", { refreshMs: () => 30_000 });
+  const count = live.error ? null : live.data?.visitors;
+  return (
+    <section className="panel" aria-labelledby="live-traffic">
+      <h2 id="live-traffic">Live · manhattanreasoning.com</h2>
+      <p role="status">
+        <strong>{live.loading ? "Loading…" : count == null ? "Live count unavailable" : plural(count, "visitor")}</strong>
+        {" · Last 5 minutes"}
+      </p>
+      <p className="sub">Unique visitors recorded by Umami. Refreshes every 30 seconds.</p>
+    </section>
+  );
+}
+
 export function AdminTraffic() {
   const res = useResource(getAdminTraffic, "", { refreshMs: () => REFRESH_MS });
   const [scope, setScope] = useState<Scope>("");
@@ -154,6 +169,7 @@ export function AdminTraffic() {
         Visitors to the site and the docs by New York day: the daily email's numbers.
         {d ? ` Updated ${formatWhen(d.generated_at)}.` : ""}
       </p>
+      <LiveTraffic />
       {!d ? (
         res.loading ? <Loading what="traffic" /> : <LoadError error={res.error} onRetry={() => void res.reload()} />
       ) : (

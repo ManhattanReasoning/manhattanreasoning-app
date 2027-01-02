@@ -775,6 +775,7 @@ function query(params: Record<string, string | number | undefined | null>): stri
 }
 
 export const getAdminOverview = () => request<AdminOverview>("/admin/overview");
+export const getLiveTraffic = () => request<{ visitors: number | null }>("/admin/traffic/live");
 export const getAdminTraffic = () => request<AdminTraffic>("/admin/traffic");
 export const getAdminBoards = () =>request<{ items: AdminBoard[] }>("/admin/boards");
 export const getAdminBoardUsage = (f: { start: string; step: number }) =>
